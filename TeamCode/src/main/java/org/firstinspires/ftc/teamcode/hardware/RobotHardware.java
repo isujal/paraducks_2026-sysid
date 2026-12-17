@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.teamcode.logging.RobotLogger;
 
 import java.util.List;
 
@@ -149,6 +150,8 @@ public class RobotHardware {
 
         //TODO ==== VOLTAGE SENSOR ========
         voltageSensor = hardwareMap.voltageSensor.iterator().next();
+
+        RobotLogger.begin(this, hardwareMap);   // always-on log: starts at START, ends at STOP
     }
 
     public void clearBulkCache() {
@@ -164,6 +167,7 @@ public class RobotHardware {
         loopTimeMs = loopTimer.milliseconds();
         loopTimer.reset();
         voltage = voltageSensor.getVoltage();
+        RobotLogger.tick();                      // one log row per loop (only between START and STOP)
     }
 
     /** Call once per loop, before reading buttons. */

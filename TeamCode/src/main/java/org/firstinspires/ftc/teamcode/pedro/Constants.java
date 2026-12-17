@@ -15,14 +15,17 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.teamcode.logging.RobotLogger;
 
 public class Constants {
     public static Follower create(HardwareMap h) {
-        return new Follower(
+        Follower f = new Follower(
                 new PinpointLocalizer(h, localizerConfig),
                 new Mecanum(h, drivetrainConfig),
                 new Foresight(foresightConfig)
         );
+        RobotLogger.watchFollower(f);   // pose + velocity in the always-on log
+        return f;
     }
 
     public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {

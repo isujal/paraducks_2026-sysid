@@ -6,6 +6,7 @@ import com.arcrobotics.ftclib.command.InstantCommand;
 import com.arcrobotics.ftclib.command.SubsystemBase;
 
 import org.firstinspires.ftc.teamcode.hardware.RobotHardware;
+import org.firstinspires.ftc.teamcode.logging.RobotLogger;
 
 /*
  * Intake + feeder motors, intakeDeploy, flowerRamp and feedLock servos.
@@ -24,6 +25,7 @@ public class IntakeSS extends SubsystemBase {
     private final RobotHardware robot;
     public IntakeSS(RobotHardware robot) {
         this.robot = robot;
+        RobotLogger.watch(this);   // state in the always-on log
     }
 
     public enum INTAKE { OFF, ON, SLOW, REVERSE }

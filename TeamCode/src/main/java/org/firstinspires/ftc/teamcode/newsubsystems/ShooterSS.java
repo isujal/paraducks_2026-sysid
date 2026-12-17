@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.hardware.RobotHardware;
+import org.firstinspires.ftc.teamcode.logging.RobotLogger;
 
 /*
  * Flywheel (shooter1 + shooter2, one wheel) and hood.
@@ -57,6 +58,7 @@ public class ShooterSS extends SubsystemBase {
 
     public ShooterSS(RobotHardware robot) {
         this.robot = robot;
+        RobotLogger.watch(this);   // state in the always-on log
     }
 
     // ==================== STATES ====================

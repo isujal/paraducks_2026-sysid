@@ -9,6 +9,7 @@ import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.hardware.RobotHardware;
+import org.firstinspires.ftc.teamcode.logging.RobotLogger;
 
 /*
  * TURRET SUBSYSTEM - odometry turret aiming (Sankalp Quickstart TurretSubsystem, ported to ParaducksV2).
@@ -55,6 +56,7 @@ public class TurretSS extends SubsystemBase {
 
     public TurretSS(RobotHardware robot) {
         this.robot = robot;
+        RobotLogger.watch(this);   // state in the always-on log
     }
 
     // ================= main loop =================
