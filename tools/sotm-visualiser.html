@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOTM visualiser</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2330; --muted: #667085; --line: #d0d5dd;
+    --field: #e9ecf1; --grid: #d5dae2; --robot: #3f51b5; --hive: #2e9e4f; --virtual: #f08c00;
+    --aim-ok: #12a150; --aim-bad: #e03131; --vel: #9c36b5; --pollen: #1c7ed6; --dead: rgba(224,49,49,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1b2029; --ink: #e6e9ef; --muted: #98a2b3; --line: #2f3746;
+      --field: #1f252f; --grid: #2b3240; --robot: #8c9eff; --hive: #51cf66; --virtual: #ffa94d;
+      --aim-ok: #40c057; --aim-bad: #ff6b6b; --vel: #da77f2; --pollen: #4dabf7; --dead: rgba(255,107,107,.14);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151b; --panel: #1b2029; --ink: #e6e9ef; --muted: #98a2b3; --line: #2f3746;
+    --field: #1f252f; --grid: #2b3240; --robot: #8c9eff; --hive: #51cf66; --virtual: #ffa94d;
+    --aim-ok: #40c057; --aim-bad: #ff6b6b; --vel: #da77f2; --pollen: #4dabf7; --dead: rgba(255,107,107,.14);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { padding: 14px 16px 6px; }
+  h1 { font-size: 18px; margin: 0 0 2px; }
+  header p { margin: 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 12px 16px 24px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; border-radius: 6px; touch-action: none; cursor: crosshair; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .readout { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+  .readout b { font-weight: 600; text-align: right; }
+  .gate { padding: 6px 10px; border-radius: 6px; font-weight: 600; margin-bottom: 10px; }
+  .gate.ok { background: color-mix(in srgb, var(--aim-ok) 18%, transparent); color: var(--aim-ok); }
+  .gate.bad { background: color-mix(in srgb, var(--aim-bad) 18%, transparent); color: var(--aim-bad); }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 10px; padding: 8px 10px 4px; }
+  legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+  label { display: grid; grid-template-columns: 1fr 58px; align-items: center; gap: 2px 8px; font-size: 12.5px; margin-bottom: 6px; }
+  label input[type=range] { grid-column: 1 / -1; width: 100%; }
+  label output { text-align: right; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  button { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  button.on { border-color: var(--robot); color: var(--robot); }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shoot on the move: ParaducksV2</h1>
+  <p>Same math as <code>AimSolver.java</code>. Drag the robot; right-drag (or Shift-drag) sets its velocity.</p>
+</header>
+<main>
+  <section class="card">
+    <canvas id="cv" width="900" height="900" aria-label="Field view"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--robot)"></i>robot / heading</span>
+      <span><i style="background:var(--hive)"></i>real hive</span>
+      <span><i style="background:var(--virtual)"></i>virtual goal</span>
+      <span><i style="background:var(--aim-ok)"></i>turret aim</span>
+      <span><i style="background:var(--vel)"></i>velocity (1 s)</span>
+      <span><i style="background:var(--pollen)"></i>pollen path (field)</span>
+      <span><i style="background:var(--aim-bad)"></i>turret dead zone</span>
+    </div>
+  </section>
+
+  <aside class="card">
+    <div id="gate" class="gate ok">Gate OPEN</div>
+    <div class="readout" id="out"></div>
+
+    <div class="row">
+      <button id="red" class="on">RED</button><button id="blue">BLUE</button>
+      <button id="sotm" class="on">SOTM ON</button><button id="theme">Theme</button>
+    </div>
+
+    <fieldset><legend>Robot</legend>
+      <label>Heading (deg)<output id="o_h"></output><input id="h" type="range" min="-180" max="180" step="1" value="90"></label>
+      <label>vx field (in/s)<output id="o_vx"></output><input id="vx" type="range" min="-80" max="80" step="1" value="30"></label>
+      <label>vy field (in/s)<output id="o_vy"></output><input id="vy" type="range" min="-80" max="80" step="1" value="0"></label>
+      <label>Turn (deg/s)<output id="o_w"></output><input id="w" type="range" min="-360" max="360" step="5" value="0"></label>
+    </fieldset>
+
+    <fieldset><legend>GlobalsSotm</legend>
+      <label>TOF_BASE_S<output id="o_tb"></output><input id="tb" type="range" min="0" max="0.5" step="0.01" value="0.10"></label>
+      <label>TOF_PER_IN<output id="o_tp"></output><input id="tp" type="range" min="0.001" max="0.015" step="0.0005" value="0.005"></label>
+      <label>TOF_SCALE<output id="o_ts"></output><input id="ts" type="range" min="0.3" max="2" step="0.05" value="1"></label>
+      <label>LATENCY_S<output id="o_lat"></output><input id="lat" type="range" min="0" max="0.4" step="0.01" value="0.10"></label>
+      <label>PIVOT_FORWARD_IN<output id="o_pf"></output><input id="pf" type="range" min="-8" max="8" step="0.01" value="-2.09"></label>
+      <label>MAX_SPEED_IPS<output id="o_ms"></output><input id="ms" type="range" min="0" max="100" step="1" value="40"></label>
+      <label>MAX_TURN_DPS<output id="o_mt"></output><input id="mt" type="range" min="0" max="360" step="5" value="120"></label>
+    </fieldset>
+
+    <fieldset><legend>Turret map (GlobalsTele)</legend>
+      <label>TURRET_LEFT_90<output id="o_l90"></output><input id="l90" type="range" min="0" max="1" step="0.005" value="0.31"></label>
+      <label>TURRET_BACK<output id="o_bk"></output><input id="bk" type="range" min="0" max="1" step="0.005" value="0.515"></label>
+      <label>TURRET_RIGHT_90<output id="o_r90"></output><input id="r90" type="range" min="0" max="1" step="0.005" value="0.72"></label>
+      <label>TURRET_SERVO_MIN<output id="o_smin"></output><input id="smin" type="range" min="0" max="1" step="0.01" value="0.10"></label>
+      <label>TURRET_SERVO_MAX<output id="o_smax"></output><input id="smax" type="range" min="0" max="1" step="0.01" value="0.78"></label>
+    </fieldset>
+    <p class="hint">Robot drawn 14.25 × 11.89 in (chassis). Field: Pedro coordinates, (0,0) bottom-left, 141.5 in.</p>
+  </aside>
+</main>
+
+<script>
+(() => {
+  const F = 141.5, ROBOT_L = 14.25, ROBOT_W = 11.89, ITER = 3;
+  // GlobalsHive corrected cell openings (manual §9.6 + field CAD): "up" = start-of-match up end
+  const HIVES = { red: { up: [58.00, 52.17], down: [58.00, 89.33] }, blue: { up: [83.50, 89.33], down: [83.50, 52.17] } };
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const ids = ['h','vx','vy','w','tb','tp','ts','lat','pf','ms','mt','l90','bk','r90','smin','smax'];
+  const st = { x: 100, y: 30, red: true, sotm: true };
+  const num = id => parseFloat($(id).value);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  const to360 = d => ((d % 360) + 360) % 360;
+  const wrap = d => { d = to360(d); return d > 180 ? d - 360 : d; };
+
+  // ---- turret map (TurretSS.degToPos / posToDeg / clampDeg, back-centred) ----
+  function posToDeg(p, m) {
+    const left = (m.l90 - m.bk) * (p - m.bk) >= 0;
+    return left ? 180 - (p - m.bk) / (m.l90 - m.bk) * 90 : 180 + (p - m.bk) / (m.r90 - m.bk) * 90;
+  }
+  function degToPos(d, m) { return d <= 180 ? m.bk + (180 - d) / 90 * (m.l90 - m.bk) : m.bk + (d - 180) / 90 * (m.r90 - m.bk); }
+  function limits(m) { const a = posToDeg(m.smin, m), b = posToDeg(m.smax, m); return [Math.min(a, b), Math.max(a, b)]; }
+  function clampDeg(d, m) {
+    const [lo, hi] = limits(m);
+    for (const x of [d, d - 360, d + 360]) if (x >= lo && x <= hi) return x;
+    return Math.abs(wrap(d - lo)) <= Math.abs(wrap(d - hi)) ? lo : hi;
+  }
+
+  // ---- AimSolver.solve ----
+  function solve(p, moving) {
+    const tof = d => Math.max(0, (p.tb + d * p.tp) * p.ts);
+    let vx = p.vx, vy = p.vy, w = p.w, L = p.lat;
+    if (!moving) { vx = vy = w = 0; L = 0; }
+    const predX = p.x + vx * L, predY = p.y + vy * L, predH = p.h + w * L;
+    const c = Math.cos(predH), s = Math.sin(predH);
+    const offX = p.pf * c, offY = p.pf * s;
+    const pivX = predX + offX, pivY = predY + offY;
+    const pvx = vx - w * offY, pvy = vy + w * offX;
+    const realDist = Math.hypot(p.gx - pivX, p.gy - pivY);
+    let gx = p.gx, gy = p.gy, t = tof(realDist);
+    for (let i = 0; i < ITER; i++) { gx = p.gx - pvx * t; gy = p.gy - pvy * t; t = tof(Math.hypot(gx - pivX, gy - pivY)); }
+    const field = Math.atan2(gy - pivY, gx - pivX);
+    const aimDeg = to360((field - predH) * 180 / Math.PI);
+    const lead = wrap((field - Math.atan2(p.gy - pivY, p.gx - pivX)) * 180 / Math.PI);
+    return { predX, predY, predH, pivX, pivY, pvx, pvy, gx, gy, t, realDist, virtualDist: Math.hypot(gx - pivX, gy - pivY), aimDeg, lead };
+  }
+
+  // ---- drawing ----
+  let S = 1;
+  const px = x => x * S, py = y => (F - y) * S;
+
+  function draw() {
+    const W = cv.width; S = W / F;
+    const m = { l90: num('l90'), bk: num('bk'), r90: num('r90'), smin: num('smin'), smax: num('smax') };
+    const hive = (st.red ? HIVES.red : HIVES.blue);
+    const nearUp = Math.hypot(hive.up[0] - st.x, hive.up[1] - st.y) <= Math.hypot(hive.down[0] - st.x, hive.down[1] - st.y);
+    const g = nearUp ? hive.up : hive.down;
+    const p = { x: st.x, y: st.y, h: num('h') * Math.PI / 180, vx: num('vx'), vy: num('vy'), w: num('w') * Math.PI / 180,
+                tb: num('tb'), tp: num('tp'), ts: num('ts'), lat: num('lat'), pf: num('pf'), gx: g[0], gy: g[1] };
+    const r = solve(p, st.sotm);
+    const cmd = clampDeg(r.aimDeg, m);
+    const atLimit = Math.abs(wrap(cmd - r.aimDeg)) > 1e-6;
+    const servo = Math.min(m.smax, Math.max(m.smin, degToPos(cmd, m)));
+    const speed = Math.hypot(p.vx, p.vy), turn = Math.abs(num('w'));
+    let why = '';
+    if (atLimit) why = 'turret AT LIMIT';
+    else if (st.sotm && speed > num('ms')) why = `too fast (${speed.toFixed(0)} in/s)`;
+    else if (st.sotm && turn > num('mt')) why = `turning too fast (${turn.toFixed(0)} deg/s)`;
+
+    // field + grid
+    ctx.clearRect(0, 0, W, W);
+    ctx.fillStyle = css('--field'); ctx.fillRect(0, 0, W, W);
+    ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1;
+    for (let i = 1; i < 6; i++) { const v = i * F / 6 * S; ctx.beginPath(); ctx.moveTo(v, 0); ctx.lineTo(v, W); ctx.moveTo(0, v); ctx.lineTo(W, v); ctx.stroke(); }
+
+    // other hives (faint)
+    for (const al of ['red', 'blue']) for (const k of ['up', 'down']) {
+      const hv = HIVES[al][k]; ctx.globalAlpha = 0.25; dot(hv[0], hv[1], 4.5, al === 'red' ? '#e03131' : '#1c7ed6', true); ctx.globalAlpha = 1;
+    }
+
+    // dead zone wedge (around the predicted pivot)
+    const [lo, hi] = limits(m);
+    ctx.fillStyle = css('--dead');
+    ctx.beginPath(); ctx.moveTo(px(r.pivX), py(r.pivY));
+    const R = 26;
+    for (let d = hi; d <= lo + 360; d += 2) {
+      const a = r.predH + d * Math.PI / 180;
+      ctx.lineTo(px(r.pivX + R * Math.cos(a)), py(r.pivY + R * Math.sin(a)));
+    }
+    ctx.closePath(); ctx.fill();
+
+    // robot (current pose)
+    const c = Math.cos(p.h), s = Math.sin(p.h), hl = ROBOT_L / 2, hw = ROBOT_W / 2;
+    const pts = [[hl, hw], [-hl, hw], [-hl, -hw], [hl, -hw]].map(([a, b]) => [p.x + a * c - b * s, p.y + a * s + b * c]);
+    ctx.strokeStyle = css('--robot'); ctx.lineWidth = 2.5; ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))); ctx.closePath(); ctx.stroke();
+    line(p.x, p.y, p.x + hl * c, p.y + hl * s, css('--robot'), 2.5);
+
+    // velocity (1 s) + predicted pose
+    line(p.x, p.y, p.x + p.vx, p.y + p.vy, css('--vel'), 2, [6, 4]);
+    dot(r.predX, r.predY, 1.3, css('--vel'), true);
+
+    // hives
+    dot(g[0], g[1], 4.5, css('--hive'), false, 3);
+    if (st.sotm) { dot(r.gx, r.gy, 3, css('--virtual'), false, 3); line(g[0], g[1], r.gx, r.gy, css('--virtual'), 1.5, [3, 3]); }
+
+    // turret aim from the predicted pivot
+    const th = r.predH + cmd * Math.PI / 180, len = st.sotm ? r.virtualDist : r.realDist;
+    const aimCol = why ? css('--aim-bad') : css('--aim-ok');
+    dot(r.pivX, r.pivY, 1.6, aimCol, true);
+    line(r.pivX, r.pivY, r.pivX + len * Math.cos(th), r.pivY + len * Math.sin(th), aimCol, 2.5);
+
+    // pollen path in the field: relative motion toward the virtual goal + the pivot's drift
+    const steps = 24, tTot = r.t;
+    ctx.fillStyle = css('--pollen');
+    const relX = (r.pivX + len * Math.cos(th)) - r.pivX, relY = (r.pivY + len * Math.sin(th)) - r.pivY;
+    const vpx = st.sotm ? r.pvx : p.vx, vpy = st.sotm ? r.pvy : p.vy;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const x = r.pivX + relX * f + vpx * tTot * f, y = r.pivY + relY * f + vpy * tTot * f;
+      ctx.beginPath(); ctx.arc(px(x), py(y), 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    const landX = r.pivX + relX + vpx * tTot, landY = r.pivY + relY + vpy * tTot;
+    const miss = Math.hypot(landX - g[0], landY - g[1]);
+
+    // readouts
+    const gate = $('gate');
+    gate.className = 'gate ' + (why ? 'bad' : 'ok');
+    gate.textContent = why ? 'Gate closed: ' + why : 'Gate OPEN';
+    const rows = [
+      ['Hive', `${st.red ? 'RED' : 'BLUE'} ${nearUp ? 'UP' : 'DOWN'}`],
+      ['Distance real / virtual', `${r.realDist.toFixed(1)} / ${r.virtualDist.toFixed(1)} in`],
+      ['Time of flight', `${r.t.toFixed(3)} s`],
+      ['Lead angle', `${r.lead >= 0 ? '+' : ''}${r.lead.toFixed(2)}°`],
+      ['Turret wanted / sent', `${r.aimDeg.toFixed(1)}° / ${cmd.toFixed(1)}°`],
+      ['Servo', servo.toFixed(3) + (atLimit ? '  AT LIMIT' : '')],
+      ['Reach', `${lo.toFixed(0)}° … ${hi.toFixed(0)}°`],
+      ['Robot speed / turn', `${speed.toFixed(0)} in/s · ${turn.toFixed(0)}°/s`],
+      ['Pollen lands from hive', `${miss.toFixed(2)} in`],
+    ];
+    $('out').innerHTML = rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('');
+    ids.forEach(id => { const o = $('o_' + id); if (o) o.textContent = $(id).value; });
+  }
+
+  function line(x1, y1, x2, y2, col, w, dash) {
+    ctx.strokeStyle = col; ctx.lineWidth = w || 1.5; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(px(x1), py(y1)); ctx.lineTo(px(x2), py(y2)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function dot(x, y, r, col, fill, w) {
+    ctx.beginPath(); ctx.arc(px(x), py(y), r * S, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = col; ctx.fill(); } else { ctx.strokeStyle = col; ctx.lineWidth = w || 2; ctx.stroke(); }
+  }
+
+  // ---- input ----
+  function fieldXY(e) {
+    const b = cv.getBoundingClientRect();
+    return [(e.clientX - b.left) / b.width * F, F - (e.clientY - b.top) / b.height * F];
+  }
+  let mode = null;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', e => { mode = (e.button === 2 || e.shiftKey) ? 'vel' : 'move'; cv.setPointerCapture(e.pointerId); handle(e); });
+  cv.addEventListener('pointermove', e => { if (mode) handle(e); });
+  cv.addEventListener('pointerup', () => { mode = null; });
+  function handle(e) {
+    const [x, y] = fieldXY(e);
+    if (mode === 'move') { st.x = Math.min(F, Math.max(0, x)); st.y = Math.min(F, Math.max(0, y)); }
+    else { $('vx').value = Math.round(Math.max(-80, Math.min(80, x - st.x))); $('vy').value = Math.round(Math.max(-80, Math.min(80, y - st.y))); }
+    draw();
+  }
+  ids.forEach(id => $(id).addEventListener('input', draw));
+  $('red').onclick = () => { st.red = true; $('red').classList.add('on'); $('blue').classList.remove('on'); draw(); };
+  $('blue').onclick = () => { st.red = false; $('blue').classList.add('on'); $('red').classList.remove('on'); draw(); };
+  $('sotm').onclick = () => { st.sotm = !st.sotm; $('sotm').textContent = st.sotm ? 'SOTM ON' : 'SOTM OFF'; $('sotm').classList.toggle('on', st.sotm); draw(); };
+  $('theme').onclick = () => {
+    const r = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const cur = r.dataset.theme || (dark ? 'dark' : 'light');
+    r.dataset.theme = cur === 'dark' ? 'light' : 'dark'; draw();
+  };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  draw();
+})();
+</script>
+</body>
+</html>

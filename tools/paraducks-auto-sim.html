@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paraducks auto sim</title>
+<meta name="claude:search" content="An autonomous routine simulator for the Paraducks V2 FTC robot on the BioBuzz field, laid out like a path visualizer. Pick one of four autos and an alliance, then play or scrub a timeline that drives the robot along its Pedro paths while showing the shooter, feed lock, intake, feeder, intake deploy, flower ramp, pollen count and turret aim at every moment. Timings are editable estimates, and the step list doubles as a draft of the command sequence.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#eef0f3,#0f1114);--panel:light-dark(#ffffff,#16181c);--raise:light-dark(#f4f5f7,#1e2126);--line:light-dark(#dde1e6,#2a2e35);
+  --ink:light-dark(#15181c,#e7e9ed);--mute:light-dark(#646b75,#8d949e);--stage:light-dark(#e3e6ea,#1a1c20);
+  --red:#e0313f;--blue:#2c7be5;--tur:#ffc414;--acc:#f08c00;--ok:#22a35a;--pol:#f2b705;--robot:light-dark(#2a2e34,#d9dde3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+.top{height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--tur);display:grid;place-items:center;color:#1a1a1a;font-weight:700;font-size:13px;flex:none}
+h1{font-size:16px;font-weight:600;margin:0;white-space:nowrap}
+.sp{flex:1}
+select{min-height:36px;font:500 13px Inter,sans-serif;border-radius:9px;border:1px solid var(--line);background:var(--raise);color:var(--ink);padding:0 8px;max-width:100%}
+.app{height:calc(100% - 52px);display:grid;grid-template-columns:300px minmax(0,1fr) 320px}
+aside{background:var(--panel);overflow:auto;padding:12px 12px 28px}
+aside.l{border-right:1px solid var(--line)}aside.r{border-left:1px solid var(--line)}
+.stage{position:relative;background:var(--stage);display:flex;flex-direction:column;min-height:0}
+.canvas{flex:1;min-height:0;display:grid;place-items:center;padding:14px}
+#field{width:100%;height:100%;display:block}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);border-top:1px solid var(--line)}
+.bar button{min-width:44px}
+#scrub{flex:1;accent-color:var(--acc)}
+.time{font:500 13px "JetBrains Mono",monospace;white-space:nowrap}
+.time.over{color:var(--red)}
+details{border-bottom:1px solid var(--line);padding:6px 0 12px}
+summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--mute);min-height:32px;display:flex;align-items:center;gap:6px;list-style:none}
+summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg)}
+details[open]>summary::before{transform:rotate(45deg)}
+button,.seg label{font:500 13px Inter,sans-serif;min-height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--raise);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,.seg input:focus-visible+label{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:flex;gap:4px;background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg input{position:absolute;opacity:0}.seg label{border:0;background:none;display:inline-flex;align-items:center;min-height:32px;padding:0 10px}
+.seg input:checked+label{background:var(--panel);box-shadow:0 1px 3px rgb(0 0 0 / .25);font-weight:600}
+.seg input#aRed:checked+label{color:var(--red)}.seg input#aBlue:checked+label{color:var(--blue)}
+ol.steps{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+ol.steps li{border:1px solid var(--line);border-radius:9px;padding:6px 9px;background:var(--raise);cursor:pointer}
+ol.steps li.on{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
+ol.steps li.done{opacity:.6}
+ol.steps b{font-weight:600}ol.steps small{display:block;color:var(--mute);font-size:12px}
+ol.steps .t{float:right;font:500 11px "JetBrains Mono",monospace;color:var(--mute)}
+.mech{display:grid;grid-template-columns:1fr auto;gap:5px 10px;font-variant-numeric:tabular-nums}
+.mech span{color:var(--mute)}
+.mech b{font-weight:600;text-align:right}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.pill.on{background:color-mix(in srgb,var(--ok) 18%,transparent);color:light-dark(#137a40,#5fd38d)}
+.pill.off{background:var(--raise);color:var(--mute);border:1px solid var(--line)}
+.pill.mid{background:color-mix(in srgb,var(--acc) 20%,transparent);color:var(--acc)}
+.pill.bad{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+.big{font:600 20px/1.2 Inter,sans-serif;margin:4px 0 10px}
+.pollen{display:flex;gap:6px;margin:4px 0 12px}.pollen i{width:22px;height:22px;border-radius:50%;border:2px solid var(--pol);display:block}.pollen i.f{background:var(--pol)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.grid label{font-size:11px;color:var(--mute)}
+.rs{display:grid;grid-template-columns:92px minmax(0,1fr) 52px;gap:4px 8px;align-items:center;margin-top:8px}
+.rs span{grid-column:1/-1;font-size:12px;color:var(--mute)}.rs input{accent-color:var(--acc);width:100%}.rs b{font:500 13px "JetBrains Mono",monospace;text-align:right}
+.grid input{font:500 14px Inter,sans-serif;width:100%;min-height:34px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:var(--raise);color:var(--ink);text-align:right}
+pre{background:var(--raise);border:1px solid var(--line);border-radius:9px;padding:10px;font:500 11.5px/1.5 "JetBrains Mono",monospace;overflow-x:auto;margin:8px 0 0;white-space:pre}
+.note{font-size:12px;color:var(--mute);margin:8px 0 0}
+.chk{display:flex;gap:8px;align-items:center;min-height:32px}.chk input{accent-color:var(--acc);width:17px;height:17px}
+.imgD{display:none}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .imgL{display:none}:root:not([data-theme=light]) .imgD{display:inline}}
+:root[data-theme=dark] .imgL{display:none}:root[data-theme=dark] .imgD{display:inline}
+@media(max-width:1100px){.app{grid-template-columns:260px minmax(0,1fr) 280px}}
+@media(max-width:900px){html,body{height:auto}.app{height:auto;grid-template-columns:minmax(0,1fr)}.stage{order:-1}.canvas{aspect-ratio:1;padding:8px}aside{overflow:visible;border:0!important;border-top:1px solid var(--line)!important}.top{flex-wrap:wrap;height:auto;padding:8px 12px}.app{height:auto}}
+</style></head>
+<body>
+<header class="top">
+  <div class="logo">PD</div><h1>Paraducks auto sim</h1>
+  <select id="autoSel" aria-label="Auto"></select>
+  <div class="seg" role="radiogroup" aria-label="Alliance">
+    <input type="radio" name="al" id="aRed" value="red" checked><label for="aRed">Red</label>
+    <input type="radio" name="al" id="aBlue" value="blue"><label for="aBlue">Blue</label>
+  </div>
+  <span class="sp"></span>
+</header>
+<div class="app">
+  <aside class="l">
+    <details open><summary>Sequence</summary>
+      <ol class="steps" id="steps"></ol>
+      <p class="note">Click a step to jump to it. Draft from Sankalp's V2 auto and your answers: preloads shot at START, ground intake at the garden and alliance preload, flower ramp DOWN + deploy MID before reaching a flower (on garden → shoot and on shootToFlower2). After 4 in or timeout: intake off, deploy UP. The ramp stays DOWN through flowerToShoot and the shot, and comes UP on the path that leaves the shoot pose (shootToFlower2 or park); after flower 2 it comes UP on flower2ToShoot. In up_2_tip_park and up_3_tip_park the shoot pose is also the flower spot: shoot 4, flower intake without moving, shoot again.</p>
+    </details>
+    <details open><summary>Flower ramp timing (path % or seconds)</summary>
+      <div id="rGrid"></div>
+      <p class="note">Path %: Pedro path fraction t (AtPathFraction), 0 = start, 1 = arrival. Seconds: time since that path started (AtPathSeconds). Either way the action also happens if the path ends first. The ramp must be DOWN before the flower or it gets stuck.</p>
+    </details>
+    <details><summary>Timings (estimates, saved in this browser)</summary>
+      <div class="grid" id="tGrid"></div>
+      <button type="button" id="tReset" style="margin-top:8px">Reset timings</button>
+      <p class="note">Path time uses a speed limit and equal accel/decel along the path length. Shooting = spin-up wait (first shot) + FEED_DELAY_S + burst + CLEAR_S, the same steps as TeleOpV1's SHOOTING.</p>
+    </details>
+  </aside>
+
+  <main class="stage">
+    <div class="canvas"><svg id="field" viewBox="-3 -3 147.5 147.5" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Field with the robot following the auto"></svg></div>
+    <div class="bar">
+      <button type="button" id="play" aria-label="Play">▶</button>
+      <button type="button" id="restart" aria-label="Restart">↺</button>
+      <select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline">
+      <span class="time" id="time">0.0 / 0.0 s</span>
+    </div>
+  </main>
+
+  <aside class="r">
+    <details open><summary>Now</summary>
+      <div class="big" id="stepNow">-</div>
+      <div class="pollen" id="pollen" aria-label="Pollen held"></div>
+      <div class="mech" id="mech"></div>
+    </details>
+    <details open><summary>View</summary>
+      <label class="chk"><input type="checkbox" id="vImg" checked>Field image</label>
+      <label class="chk"><input type="checkbox" id="vPaths" checked>All paths</label>
+      <label class="chk"><input type="checkbox" id="vAim" checked>Turret aim line</label>
+    </details>
+    <details><summary>Command list draft</summary>
+      <pre id="code"></pre>
+      <button type="button" id="copy" style="margin-top:8px">Copy</button>
+      <p class="note">Sketch only, in Sankalp V2's style. Nothing is written to the robot code until you ask.</p>
+    </details>
+  </aside>
+</div>
+<script>
+{
+const F = 141.5, MID = F / 2;
+const $ = id => document.getElementById(id);
+const f = (v, d) => Number(v).toFixed(d);
+const to360 = d => { d %= 360; return d < 0 ? d + 360 : d; };
+const wrap = d => { d = to360(d); return d > 180 ? d - 360 : d; };
+const clip = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// ---------- robot / turret / hive (GlobalsTele, 2026-12-16) ----------
+const R = {len:14.25, wid:11.89, intake:2.68, offF:-2.09};
+const TM = {left:0.31, back:0.515, right:0.72, min:0.1, max:0.78};
+const CELLS = {red:[[58.00, 52.17], [58.00, 89.33]], blue:[[83.50, 89.33], [83.50, 52.17]]};
+const degToPos = d => d <= 180 ? TM.back + (180 - d) / 90 * (TM.left - TM.back) : TM.back + (d - 180) / 90 * (TM.right - TM.back);
+const posToDeg = p => ((TM.left - TM.back) * (p - TM.back) >= 0) ? 180 - (p - TM.back) / (TM.left - TM.back) * 90 : 180 + (p - TM.back) / (TM.right - TM.back) * 90;
+const lims = () => { const a = posToDeg(TM.min), b = posToDeg(TM.max); return [Math.min(a, b), Math.max(a, b)]; };
+const clampDeg = d => { const [lo, hi] = lims(); for (const x of [d, d - 360, d + 360]) if (x >= lo && x <= hi) return x;
+  return Math.abs(wrap(d - lo)) <= Math.abs(wrap(d - hi)) ? lo : hi; };
+
+// ---------- timings ----------
+const TDEF = {vmax:60, acc:60, spinup:1.2, feedDelay:0.15, burst:0.8, clear:0.5, gardenFill:0.6, gardenTimeout:1.5,
+  flowerFill:1.0, flowerTimeout:1.5, allianceFill:0.6, allianceTimeout:1.5, rampGarden:0.7, rampGardenS:2.0, rampGardenM:'frac', rampFlower:0.8, rampFlowerS:2.5, rampFlowerM:'frac',
+  rampUpTop:0.2, rampUpTopS:0.5, rampUpTopM:'frac', rampUpF2:0.2, rampUpF2S:0.5, rampUpF2M:'frac'};
+const TL = {vmax:'Path speed limit (in/s)', acc:'Accel / decel (in/s²)', spinup:'Spin-up wait, first shot (s)', feedDelay:'FEED_DELAY_S', burst:'Burst of 4 (s)', clear:'CLEAR_S',
+  gardenFill:'Garden: full after arrive (s)', gardenTimeout:'Garden: timeout after arrive (s)', flowerFill:'Flower: full after arrive (s)', flowerTimeout:'Flower: timeout after arrive (s)',
+  allianceFill:'Alliance: full after arrive (s)', allianceTimeout:'Alliance: timeout after arrive (s)',
+  rampGarden:'Garden → shoot: ramp DOWN + deploy MID at', rampFlower:'shootToFlower2: ramp DOWN + deploy MID at',
+  rampUpTop:'After the top flower: ramp UP on the path leaving the shoot pose (shootToFlower2 / park) at', rampUpF2:'After flower 2: ramp UP on flower2ToShoot at'};
+const RAMPS = ['rampGarden', 'rampFlower', 'rampUpTop', 'rampUpF2'];
+const notRamp = k => !RAMPS.some(r => k === r || k === r + 'S' || k === r + 'M');
+let T = {...TDEF};
+try { const s = JSON.parse(localStorage.getItem('paraducksAutoSimT3') || 'null'); if (s) T = {...TDEF, ...s}; } catch (e) {}
+
+// ---------- autos (RED, exactly as the path classes) ----------
+const P = (x, y, h) => ({x, y, h});
+const BASE = {START:P(37.75, 5.75, 180), GARDEN:P(8.75, 5.75, 180), SHOOT:P(46.75, 124.75, 90), FLOWER:P(46.75, 129.75, 90), PARK:P(11.75, 120.75, 0)};
+const garden = {name:'preloadToGarden', pts:['START', 'GARDEN'], head:['lin']};
+const gShoot = (to, c1) => ({name:'gardenTo' + (to === 'FLOWER_SHOOT' ? 'FlowerShoot' : 'Shoot'), pts:['GARDEN', c1, [10.75, 94.75], to], head:['piece', [[0.1, 'c', 0], [0.2, 'l', 0, 1], [1, 'c', 1]]]});
+const flower2 = from => ({name:'shootToFlower2', pts:[from, [22.75, 106.75], [34.75, 45.75], 'FLOWER_2'], head:['piece', [[0.7, 'c', 0], [0.9, 'l', 0, 1], [1, 'c', 1]]]});
+const AUTOS = [
+  {name:'Up 2 tip park', cls:'paraducks_red_up_2_tip_park', poses:{START:BASE.START, GARDEN:BASE.GARDEN, FLOWER_SHOOT:P(46.75, 128.75, 90), PARK:P(11.75, 120.75, 0)},
+   seq:['preload', ['garden', garden], ['drive', gShoot('FLOWER_SHOOT', [35.75, 22.75]), 'Garden to flower shoot'], ['shoot', 'Shoot garden pollen'],
+        ['flowerHere', null, 'Flower intake at flower shoot (no move)'], ['shoot', 'Shoot flower pollen'],
+        ['park', {name:'flowerShootToPark', pts:['FLOWER_SHOOT', [36.75, 118.75], 'PARK'], head:['lin']}]]},
+  {name:'Up 2 tip park (backup)', cls:'paraducks_red_up_2_tip_park_backup', poses:{...BASE},
+   seq:['preload', ['garden', garden], ['drive', gShoot('SHOOT', [34.75, 22.75]), 'Garden to shoot'], ['shoot', 'Shoot garden pollen'],
+        ['flower', {name:'shootToFlower', pts:['SHOOT', 'FLOWER'], head:['lin']}, 'To flower + flower intake'],
+        ['drive', {name:'flowerToShoot', pts:['FLOWER', 'SHOOT'], head:['rev']}, 'Flower to shoot'], ['shoot', 'Shoot flower pollen'],
+        ['park', {name:'shootToPark', pts:['SHOOT', [35.75, 118.75], 'PARK'], head:['lin']}]]},
+  {name:'Up 3 tip park', cls:'paraducks_red_up_3_tip_park', poses:{START:BASE.START, GARDEN:BASE.GARDEN, SHOOT:P(46.75, 128.75, 90), FLOWER_2:P(11.75, 46.75, 180), SHOOT_2:P(37.75, 5.75, 180), ALLIANCE:P(5.75, 61.75, 90), PARK:P(5.75, 61.75, 90)},
+   seq:['preload', ['garden', garden], ['drive', gShoot('SHOOT', [34.75, 22.75]), 'Garden to shoot'], ['shoot', 'Shoot garden pollen'],
+        ['flowerHere', null, 'Flower intake at shoot (no move)'], ['shoot', 'Shoot flower pollen'],
+        ['flower', flower2('SHOOT'), 'To flower 2 + flower intake'],
+        ['drive', {name:'flower2ToShoot', pts:['FLOWER_2', [34.75, 45.75], 'SHOOT_2'], head:['lin']}, 'Flower 2 to shoot 2'], ['shoot', 'Shoot flower 2 pollen'],
+        ['alliance', {name:'shootToAlliancePreload', pts:['SHOOT_2', 'ALLIANCE'], head:['lin']}],
+        ['drive', {name:'alliancePreloadToShoot', pts:['ALLIANCE', 'SHOOT_2'], head:['lin']}, 'Alliance preload to shoot 2'], ['shoot', 'Shoot alliance pollen'],
+        ['park', {name:'shootToPark', pts:['SHOOT_2', 'PARK'], head:['lin']}]]},
+  {name:'Up 3 tip park (backup)', cls:'paraducks_red_up_3_tip_park_backup', poses:{...BASE, FLOWER_2:P(11.75, 46.75, 180), SHOOT_2:P(37.75, 5.75, 180), ALLIANCE:P(5.75, 61.75, 90), PARK:P(5.75, 61.75, 90)},
+   seq:['preload', ['garden', garden], ['drive', gShoot('SHOOT', [34.75, 22.75]), 'Garden to shoot'], ['shoot', 'Shoot garden pollen'],
+        ['flower', {name:'shootToFlower', pts:['SHOOT', 'FLOWER'], head:['lin']}, 'To flower + flower intake'],
+        ['drive', {name:'flowerToShoot', pts:['FLOWER', 'SHOOT'], head:['lin']}, 'Flower to shoot'], ['shoot', 'Shoot flower pollen'],
+        ['flower', flower2('SHOOT'), 'To flower 2 + flower intake'],
+        ['drive', {name:'flower2ToShoot', pts:['FLOWER_2', [34.75, 45.75], 'SHOOT_2'], head:['lin']}, 'Flower 2 to shoot 2'], ['shoot', 'Shoot flower 2 pollen'],
+        ['alliance', {name:'shootToAlliancePreload', pts:['SHOOT_2', 'ALLIANCE'], head:['lin']}],
+        ['drive', {name:'alliancePreloadToShoot', pts:['ALLIANCE', 'SHOOT_2'], head:['lin']}, 'Alliance preload to shoot 2'], ['shoot', 'Shoot alliance pollen'],
+        ['park', {name:'shootToPark', pts:['SHOOT_2', 'PARK'], head:['lin']}]]}];
+
+const S = {auto:0, al:'red', t:0, playing:false, img:true, paths:true, aim:true};
+
+// ---------- path geometry (Pedro: line / Bezier, heading on parametric t) ----------
+const mirror = p => S.al === 'blue' ? {x:F - p.x, y:F - p.y, h:to360(p.h + 180)} : p;
+function buildPath(def, poses) {
+  const pt = k => typeof k === 'string' ? mirror(poses[k]) : mirror({x:k[0], y:k[1], h:0});
+  const ctrl = def.pts.map(pt), a = ctrl[0], b = ctrl[ctrl.length - 1];
+  const bez = t => { let q = ctrl.map(p => [p.x, p.y]);
+    while (q.length > 1) { const n = []; for (let i = 0; i < q.length - 1; i++) n.push([q[i][0] + (q[i + 1][0] - q[i][0]) * t, q[i][1] + (q[i + 1][1] - q[i][1]) * t]); q = n; }
+    return q[0]; };
+  const N = 240, tab = [0]; let prev = bez(0);
+  for (let i = 1; i <= N; i++) { const p = bez(i / N); tab.push(tab[i - 1] + Math.hypot(p[0] - prev[0], p[1] - prev[1])); prev = p; }
+  const L = tab[N];
+  const tAt = s => { let i = 1; while (i < N && tab[i] < s) i++; const s0 = tab[i - 1], s1 = tab[i]; return (i - 1 + (s1 > s0 ? (s - s0) / (s1 - s0) : 0)) / N; };
+  const lin = (h0, h1, k) => h0 + wrap(h1 - h0) * k;
+  const head = t => {
+    const H = def.head;
+    if (H[0] === 'lin') return lin(a.h, b.h, t);
+    if (H[0] === 'rev') { const p0 = bez(Math.max(0, t - .01)), p1 = bez(Math.min(1, t + .01)); return Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI + 180; }
+    const hs = [a.h, b.h]; let t0 = 0;
+    for (const seg of H[1]) { if (t <= seg[0]) return seg[1] === 'c' ? hs[seg[2]] : lin(hs[seg[2]], hs[seg[3]], (t - t0) / (seg[0] - t0)); t0 = seg[0]; }
+    return b.h;
+  };
+  // trapezoid profile along the length
+  const v = Math.max(1, T.vmax), ac = Math.max(1, T.acc), dA = v * v / ac;   // accel + decel distance
+  let dur, at;
+  if (L >= dA) { const ta = v / ac, tc = (L - dA) / v; dur = 2 * ta + tc;
+    at = tt => tt < ta ? .5 * ac * tt * tt : tt < ta + tc ? .5 * ac * ta * ta + v * (tt - ta) : L - .5 * ac * (dur - tt) ** 2; }
+  else { const ta = Math.sqrt(L / ac); dur = 2 * ta; at = tt => tt < ta ? .5 * ac * tt * tt : L - .5 * ac * (dur - tt) ** 2; }
+  const poseAt = tt => { const s = clip(at(clip(tt, 0, dur)), 0, L), t = tAt(s), p = bez(t); return {x:p[0], y:p[1], h:head(t), frac:t}; };
+  return {def, ctrl, L, dur, poseAt, bez, start:{...a, h:head(0)}, end:{...b, h:head(1)}};
+}
+
+// ---------- the sequence -> timed segments ----------
+// each segment: {label, kind, t0, t1, path?, pose (static), states (start), events [{dt, set}] , pollen0, pollen1}
+function build() {
+  const A = AUTOS[S.auto], segs = []; let t = 0, pollen = 4, shooterReadyAt = Infinity, rampUp = null;
+  const st = {shooter:'OFF', feedLock:'BLOCK', intake:'OFF', feeder:'OFF', deploy:'UP', flower:'UP'};
+  let pose = mirror(A.poses.START);
+  const push = (label, kind, dur, extra) => { const s = {label, kind, t0:t, t1:t + dur, pose, states:{...st}, pollen0:pollen, ...extra}; segs.push(s); t += dur; return s; };
+  // a ramp trigger: path fraction (AtPathFraction) or seconds after the path starts (AtPathSeconds)
+  const trig = key => ({key, mode:T[key + 'M'], v:T[key + 'M'] === 'sec' ? T[key + 'S'] : T[key]});
+  // time on the path when it fires (it also fires when the path ends first)
+  const evTime = (p, e) => {
+    if (e.mode === 'sec') return Math.min(e.v, p.dur);
+    if (e.v >= 1) return p.dur;
+    let lo = 0, hi = p.dur;
+    for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (p.poseAt(m).frac >= e.v) hi = m; else lo = m; }
+    return hi;
+  };
+  // events along a path: a pending ramp UP (after a flower pickup) and / or ramp DOWN + deploy MID (downKey)
+  const pathEvents = (p, name, downKey) => {
+    let up = null, down = null;
+    if (rampUp && name !== rampUp.skip) { up = {...trig(rampUp.key), set:{flower:'UP'}}; rampUp = null; }
+    if (downKey && (up || st.flower !== 'DOWN')) down = {...trig(downKey), set:{flower:'DOWN', deploy:'MID'}};
+    for (const e of [up, down]) if (e) e.dt = evTime(p, e);
+    if (up && down && down.dt <= up.dt) return [down];   // DOWN would come first: the ramp just stays down
+    return [up, down].filter(Boolean).sort((a, b) => a.dt - b.dt);
+  };
+  const applyEv = ev => { for (const e of ev) Object.assign(st, e.set); };
+  const shoot = label => {
+    const wait = Math.max(0, shooterReadyAt - t);
+    const s = push(label, 'shoot', wait + T.feedDelay + T.burst + T.clear, {wait, pollen1:0});
+    s.states = {...st, feedLock:'PASS'}; s.events = [{dt:wait + T.feedDelay, set:{intake:'SLOW', feeder:'SLOW'}}];
+    pollen = 0; st.feedLock = 'BLOCK'; st.intake = 'OFF'; st.feeder = 'OFF';
+  };
+  const intakeLeg = (label, def, type, fill, timeout, downKey) => {
+    const p = buildPath(def, A.poses), ev = pathEvents(p, def.name, downKey);
+    Object.assign(st, {feedLock:'BLOCK', intake:'ON', feeder:'ON'}, type === 'ground' ? {deploy:'DOWN'} : {});
+    const dwell = Math.min(fill, timeout), full = fill <= timeout;
+    push(label, 'intake', p.dur + dwell, {path:p, dwell, full, pollen1:full ? 4 : 2, pathEvents:ev, type});
+    applyEv(ev); pose = p.end; pollen = full ? 4 : 2;
+    Object.assign(st, {deploy:'UP', intake:'OFF', feeder:'OFF'});   // 4 in or timeout
+    // ramp stays DOWN: after flower 2 it comes UP on flower2ToShoot; after the top flower it skips flowerToShoot
+    // and comes UP on the path that leaves the shoot pose (shootToFlower2 / park)
+    if (type === 'flower') rampUp = def.name === 'shootToFlower2' ? {key:'rampUpF2'} : {key:'rampUpTop', skip:'flowerToShoot'};
+  };
+  for (const step of A.seq) {
+    if (step === 'preload') {
+      st.shooter = 'ON'; shooterReadyAt = t + T.spinup;
+      shoot('Shoot preloads at START');
+      continue;
+    }
+    const [kind, def, label] = step;
+    if (kind === 'garden') intakeLeg('To garden + ground intake', def, 'ground', T.gardenFill, T.gardenTimeout, null);
+    else if (kind === 'alliance') intakeLeg('To alliance preload + ground intake', def, 'ground', T.allianceFill, T.allianceTimeout, null);
+    else if (kind === 'flower') intakeLeg(label, def, 'flower', T.flowerFill, T.flowerTimeout, 'rampFlower');
+    else if (kind === 'flowerHere') {
+      Object.assign(st, {feedLock:'BLOCK', flower:'DOWN', deploy:'MID', intake:'ON', feeder:'ON'});   // already DOWN / MID since garden -> shoot
+      const dwell = Math.min(T.flowerFill, T.flowerTimeout), full = T.flowerFill <= T.flowerTimeout;
+      push(label, 'intake', dwell, {dwell, full, pollen1:full ? 4 : 2, type:'flower'});
+      pollen = full ? 4 : 2;
+      Object.assign(st, {deploy:'UP', intake:'OFF', feeder:'OFF'});
+      rampUp = {key:'rampUpTop', skip:'flowerToShoot'};   // ramp stays DOWN through the flower shot
+    }
+    else if (kind === 'drive') {
+      const p = buildPath(def, A.poses), ev = pathEvents(p, def.name, def.name.startsWith('gardenTo') ? 'rampGarden' : null);
+      push(label, 'drive', p.dur, {path:p, pollen1:pollen, pathEvents:ev}); pose = p.end; applyEv(ev);
+    }
+    else if (kind === 'shoot') shoot(def);   // ['shoot', 'label']
+    else if (kind === 'park') {
+      Object.assign(st, {shooter:'OFF', intake:'OFF', feeder:'OFF', deploy:'UP', feedLock:'BLOCK'});
+      const p = buildPath(def, A.poses), ev = pathEvents(p, def.name, null); if (!ev.length) st.flower = 'UP';
+      push('Park, everything off', 'drive', p.dur, {path:p, pollen1:pollen, pathEvents:ev, park:true}); pose = p.end; applyEv(ev);
+    }
+  }
+  return {segs, total:t};
+}
+let SIM = build();
+
+// ---------- state at time t ----------
+function stateAt(t) {
+  const segs = SIM.segs; let i = segs.findIndex(s => t < s.t1); if (i < 0) i = segs.length - 1;
+  const s = segs[i], dt = clip(t - s.t0, 0, s.t1 - s.t0);
+  const st = {...s.states}; let pose = s.pose, frac = null, pollen = s.pollen0, note = '';
+  if (s.path) {
+    const moving = dt < s.path.dur;
+    const p = s.path.poseAt(dt); pose = p; frac = moving ? p.frac : 1;
+    for (const e of s.pathEvents || []) if (dt >= e.dt) Object.assign(st, e.set);
+    if (s.kind === 'intake') {
+      if (moving) note = `driving · ${f(p.frac * 100, 0)} %`;
+      else { const k = s.dwell > 0 ? (dt - s.path.dur) / s.dwell : 1; pollen = Math.round(s.pollen0 + (s.pollen1 - s.pollen0) * clip(k, 0, 1));
+        note = s.full ? 'arrived · filling until 4' : 'arrived · timeout (not full)'; }
+    } else note = `driving · ${f(p.frac * 100, 0)} %`;
+  }
+  if (s.kind === 'intake' && !s.path) {
+    const k = s.dwell > 0 ? dt / s.dwell : 1; pollen = Math.round(s.pollen0 + (s.pollen1 - s.pollen0) * clip(k, 0, 1));
+    note = s.full ? 'standing still · filling until 4' : 'standing still · timeout (not full)';
+  }
+  if (s.kind === 'shoot') {
+    for (const e of s.events || []) if (dt >= e.dt) Object.assign(st, e.set);
+    const fs = s.wait + T.feedDelay;
+    if (dt < s.wait) note = 'waiting for shooter speed';
+    else if (dt < fs) note = 'feedLock open, feeding starts';
+    else if (dt < fs + T.burst) { pollen = Math.round(4 * (1 - (dt - fs) / T.burst)); note = 'feeding'; }
+    else { pollen = 0; note = 'beams clear, waiting CLEAR_S'; }
+    if (dt < s.wait) st.shooter = 'SPIN-UP';
+    else st.shooter = 'READY';
+  } else if (st.shooter === 'ON') st.shooter = t >= SIM.segs[0].t0 + (SIM.segs[0].wait || 0) ? 'READY' : 'SPIN-UP';
+  return {i, s, st, pose, frac, pollen, note, dt};
+}
+
+// ---------- turret aim from a pose ----------
+function aimFrom(pose) {
+  const cells = CELLS[S.al], h = pose.h * Math.PI / 180;
+  const pv = [pose.x + R.offF * Math.cos(h), pose.y + R.offF * Math.sin(h)];
+  const near = cells.reduce((b, c) => Math.hypot(c[0] - pose.x, c[1] - pose.y) < Math.hypot(b[0] - pose.x, b[1] - pose.y) ? c : b);
+  const want = to360(Math.atan2(near[1] - pv[1], near[0] - pv[0]) * 180 / Math.PI - pose.h), cmd = clampDeg(want);
+  return {pv, near, want, cmd, servo:clip(degToPos(cmd), TM.min, TM.max), lim:Math.abs(wrap(cmd - want)) > 1e-6, dist:Math.hypot(near[0] - pv[0], near[1] - pv[1])};
+}
+
+// ---------- drawing ----------
+const fy = y => F - y;
+function draw() {
+  const X = stateAt(S.t), p = X.pose, A = AUTOS[S.auto];
+  let s = '';
+  if (S.img) s += `<image class="imgL" href="field/biobuzz-light.webp" x="0" y="0" width="${F}" height="${F}" preserveAspectRatio="none"/><image class="imgD" href="field/biobuzz-dark.webp" x="0" y="0" width="${F}" height="${F}" preserveAspectRatio="none"/>`;
+  else { const t = F / 6; for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) s += `<rect x="${i * t}" y="${j * t}" width="${t}" height="${t}" fill="${(i + j) % 2 ? '#b8bdc3' : '#c1c6cc'}"/>`; }
+  s += `<rect x="0" y="0" width="${F}" height="${F}" fill="none" stroke="#8a9099" stroke-width=".5"/>`;
+  // paths
+  SIM.segs.forEach((g, k) => { if (!g.path || (!S.paths && k !== X.i)) return;
+    let d = ''; for (let i = 0; i <= 60; i++) { const q = g.path.bez(i / 60); d += (i ? 'L' : 'M') + q[0] + ' ' + fy(q[1]); }
+    const cur = k === X.i, done = k < X.i;
+    s += `<path d="${d}" fill="none" stroke="${cur ? 'var(--acc)' : S.al === 'red' ? 'var(--red)' : 'var(--blue)'}" stroke-width="${cur ? 1.1 : .6}" opacity="${cur ? 1 : done ? .35 : .6}" ${g.kind === 'intake' ? '' : 'stroke-dasharray="2 1.2"'}/>`; });
+  // stop markers
+  Object.entries(A.poses).forEach(([k, q]) => { const m = mirror(q);
+    s += `<circle cx="${m.x}" cy="${fy(m.y)}" r="1.2" fill="#fff" stroke="#333" stroke-width=".4"/><text x="${m.x + 1.8}" y="${fy(m.y) - 1.6}" font-size="2.6" fill="#222" paint-order="stroke" stroke="#fff" stroke-width=".7" font-weight="600">${k}</text>`; });
+  // cells
+  CELLS[S.al].forEach(c => s += `<circle cx="${c[0]}" cy="${fy(c[1])}" r="1.6" fill="${S.al === 'red' ? 'var(--red)' : 'var(--blue)'}" stroke="#fff" stroke-width=".6"/>`);
+  // turret aim
+  const a = aimFrom(p);
+  if (S.aim) s += `<line x1="${a.pv[0]}" y1="${fy(a.pv[1])}" x2="${a.pv[0] + a.dist * Math.cos((p.h + a.cmd) * Math.PI / 180)}" y2="${fy(a.pv[1] + a.dist * Math.sin((p.h + a.cmd) * Math.PI / 180))}" stroke="${a.lim ? 'var(--red)' : 'var(--tur)'}" stroke-width=".6" stroke-dasharray="${X.s.kind === 'shoot' ? '0' : '1.5 1'}"/>`;
+  // robot
+  const dep = X.st.deploy, ir = dep === 'DOWN' ? R.intake : dep === 'MID' ? R.intake * .55 : 0;
+  s += `<g transform="translate(${p.x} ${fy(p.y)}) rotate(${-p.h})">
+    ${ir ? `<rect x="${R.len / 2 - .3}" y="${-R.wid / 2 + 1}" width="${ir + .3}" height="${R.wid - 2}" rx=".8" fill="${X.st.intake === 'OFF' ? 'var(--robot)' : 'var(--ok)'}" opacity=".85" ${dep === 'MID' ? 'stroke-dasharray="1 .6" stroke="var(--robot)" stroke-width=".4"' : ''}/>` : ''}
+    <rect x="${-R.len / 2 + .6}" y="${-R.wid / 2 + .6}" width="${R.len}" height="${R.wid}" rx="1.5" fill="#000" opacity=".3"/>
+    <rect x="${-R.len / 2}" y="${-R.wid / 2}" width="${R.len}" height="${R.wid}" rx="1.5" fill="var(--robot)" stroke="var(--tur)" stroke-width=".5"/>
+    <path d="M${R.len / 2 - 4} -2.6L${R.len / 2 - .8} 0L${R.len / 2 - 4} 2.6Z" fill="var(--tur)"/>
+    <line x1="${R.offF}" y1="0" x2="${R.offF + 10 * Math.cos(a.cmd * Math.PI / 180)}" y2="${-10 * Math.sin(a.cmd * Math.PI / 180)}" stroke="var(--tur)" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="${R.offF}" cy="0" r="2.4" fill="var(--tur)" stroke="#000" stroke-width=".4"/>
+    ${[0, 1, 2, 3].map(i => `<circle cx="${-R.len / 2 + 2.2 + i * 2.6}" cy="${R.wid / 2 - 1.8}" r="1" fill="${i < X.pollen ? 'var(--pol)' : 'none'}" stroke="var(--pol)" stroke-width=".35"/>`).join('')}
+  </g>`;
+  $('field').innerHTML = s;
+
+  // panels
+  $('stepNow').textContent = `${X.i + 1}. ${X.s.label}`;
+  $('pollen').innerHTML = [0, 1, 2, 3].map(i => `<i class="${i < X.pollen ? 'f' : ''}"></i>`).join('');
+  const pill = (v, good) => `<span class="pill ${v === 'OFF' || v === 'UP' || v === 'BLOCK' ? 'off' : v === 'MID' || v === 'SLOW' || v === 'SPIN-UP' ? 'mid' : good === false ? 'bad' : 'on'}">${v}</span>`;
+  $('mech').innerHTML = [
+    ['Doing', `<b>${X.note || '-'}</b>`],
+    ['Shooter', pill(X.st.shooter)], ['Feed lock', pill(X.st.feedLock)], ['Intake', pill(X.st.intake)], ['Feeder', pill(X.st.feeder)],
+    ['Intake deploy', pill(X.st.deploy)], ['Flower ramp', pill(X.st.flower)],
+    ['Pose', `${f(p.x, 1)}, ${f(p.y, 1)}, ${f(to360(p.h), 0)}°`],
+    ['Path', X.s.path ? `${X.s.path.def.name} · ${f(X.s.path.L, 0)} in` : '–'],
+    ['Turret', `${f(a.cmd, 1)}° · servo ${f(a.servo, 3)}${a.lim ? ' · <span class="pill bad">AT LIMIT</span>' : ''}`],
+    ['To cell', `${f(a.dist, 1)} in`]].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
+  [...$('steps').children].forEach((li, k) => { li.classList.toggle('on', k === X.i); li.classList.toggle('done', k < X.i); });
+  const over = SIM.total > 30;
+  $('time').textContent = `${f(S.t, 1)} / ${f(SIM.total, 1)} s${over ? ' · over 30 s' : ''}`;
+  $('time').className = 'time' + (over ? ' over' : '');
+  if (document.activeElement !== $('scrub')) $('scrub').value = SIM.total ? Math.round(S.t / SIM.total * 1000) : 0;
+}
+
+function listSteps() {
+  $('steps').innerHTML = SIM.segs.map((g, k) => {
+    const sub = g.kind === 'shoot' ? (g.wait > 0 ? `wait ${f(g.wait, 1)} s for speed, then feed` : 'feed 4, clear') :
+      g.kind === 'intake' ? (g.path ? `${g.path.def.name} ${f(g.path.dur, 1)} s + ` : 'no path · ') + `${g.full ? 'full' : 'timeout'} ${f(g.dwell, 1)} s` :
+      `${g.path.def.name} ${f(g.path.dur, 1)} s`;
+    const a = aimFrom(g.kind === 'shoot' ? g.pose : g.path ? g.path.end : g.pose);
+    const lim = g.kind === 'shoot' && a.lim ? ' · turret AT LIMIT' : '';
+    return `<li data-k="${k}"><span class="t">${f(g.t0, 1)} s</span><b>${k + 1}. ${g.label}</b><small>${sub}${lim}</small></li>`; }).join('');
+  code();
+}
+
+function code() {
+  const A = AUTOS[S.auto], cls = S.al === 'blue' ? A.cls.replace('_red_', '_blue_') : A.cls, L = [];
+  const cmd = set => Object.entries(set).map(([k, v]) => k === 'flower' ? (v === 'DOWN' ? 'flowerDown(intakeSS)' : 'flowerUp(intakeSS)')
+    : k === 'deploy' ? `deploy${v[0] + v.slice(1).toLowerCase()}(intakeSS)` : '').filter(Boolean).join(', ');
+  const pathBlock = (g, extra) => {
+    const name = g.path.def.name, to = name.startsWith('gardenTo') || name === 'shootToFlower2' ? 'AUTO_LONG_PATH_TIMEOUT_S' : 'AUTO_PATH_TIMEOUT_S';
+    const pc = `new PathCommand(follower, ${cls}.${name}(), ${to})`, ev = g.pathEvents || [];
+    if (!extra.length && !ev.length) { L.push(pc + ','); return; }
+    const parts = [pc, ...extra];
+    for (const e of ev) {   // one branch per event, so seconds always count from the path start
+      const tr = e.mode === 'sec' ? `new AtPathSeconds(${f(e.v, 2)}),   // ${f(e.v, 1)} s after the path starts`
+                                  : `new AtPathFraction(follower, ${f(e.v, 2)}),   // path ${f(e.v * 100, 0)} % done`;
+      parts.push(`new SequentialCommandGroup(
+                new ParallelRaceGroup(${tr}
+                        new WaitUntilCommand(() -> !follower.following())),   // or path over
+                ${cmd(e.set)})`);
+    }
+    L.push('new ParallelCommandGroup(\n        ' + parts.join(',\n        ') + '),');
+  };
+  let n = 0;
+  for (const g of SIM.segs) {
+    n++; L.push(`// ${n}. ${g.label}`); L.push(`step("${n} ${g.label.toLowerCase()}"),`);
+    if (g.kind === 'shoot') { if (n === 1) L.push('spinUp(shooterSS),'); L.push('speedThenShoot(robot, intakeSS, shooterSS, AUTO_SPINUP_TIMEOUT_S),   // feedLock PASS, feed, clear, BLOCK'); }
+    else if (g.kind === 'intake') {
+      const fl = g.type === 'flower', to = fl ? 'AUTO_FLOWER_INTAKE_S' : /alliance/i.test(g.label) ? 'AUTO_ALLIANCE_INTAKE_S' : 'AUTO_GARDEN_INTAKE_S';
+      L.push(fl ? 'feedLockBlock(intakeSS),' : 'feedLockBlock(intakeSS), deployDown(intakeSS),');
+      if (!g.path) L.push(`new IntakeUntilFullCommand(robot, intakeSS, () -> true, ${to}),   // already there (ramp DOWN, deploy MID): timeout counts from now`);
+      else pathBlock(g, [`new IntakeUntilFullCommand(robot, intakeSS, follower, ${to})`]);
+      L.push(fl ? 'deployUp(intakeSS),   // 4 in or timeout; flower ramp stays DOWN (comes UP later, see Flower ramp timing)' : 'deployUp(intakeSS),');
+    } else if (g.park) {
+      pathBlock(g, ['stopAllExceptFlowerRamp(intakeSS, shooterSS)']);
+    } else pathBlock(g, []);
+  }
+  L.push('step("DONE")');
+  $('code').textContent = L.join('\n');
+}
+
+function rebuild(keepT) { SIM = build(); S.t = keepT ? clip(S.t, 0, SIM.total) : 0; listSteps(); draw(); }
+
+// ---------- controls ----------
+const fillSel = () => { $('autoSel').innerHTML = AUTOS.map((a, i) => `<option value="${i}"${i === S.auto ? ' selected' : ''}>${S.al === 'blue' ? a.cls.replace('_red_', '_blue_') : a.cls}</option>`).join(''); };
+fillSel();
+$('autoSel').addEventListener('change', e => { S.auto = +e.target.value; S.playing = false; $('play').textContent = '▶'; rebuild(false); });
+document.querySelectorAll('input[name=al]').forEach(r => r.addEventListener('change', () => { S.al = r.value; fillSel(); rebuild(true); }));
+$('vImg').addEventListener('change', e => { S.img = e.target.checked; draw(); });
+$('vPaths').addEventListener('change', e => { S.paths = e.target.checked; draw(); });
+$('vAim').addEventListener('change', e => { S.aim = e.target.checked; draw(); });
+$('steps').addEventListener('click', e => { const li = e.target.closest('li'); if (!li) return; S.t = SIM.segs[+li.dataset.k].t0 + .001; draw(); });
+$('scrub').addEventListener('input', e => { S.t = e.target.value / 1000 * SIM.total; draw(); });
+$('restart').addEventListener('click', () => { S.t = 0; draw(); });
+$('play').addEventListener('click', () => { S.playing = !S.playing; if (S.playing && S.t >= SIM.total) S.t = 0; $('play').textContent = S.playing ? '❚❚' : '▶'; last = null; if (S.playing) requestAnimationFrame(tick); });
+let last = null;
+function tick(ts) { if (!S.playing) return; if (last !== null) S.t = Math.min(SIM.total, S.t + (ts - last) / 1000 * +$('speed').value); last = ts;
+  draw(); if (S.t >= SIM.total) { S.playing = false; $('play').textContent = '▶'; return; } requestAnimationFrame(tick); }
+document.addEventListener('keydown', e => { if (e.target.closest('input,select')) return; if (e.key === ' ') { $('play').click(); e.preventDefault(); } });
+const saveT = () => { try { localStorage.setItem('paraducksAutoSimT3', JSON.stringify(T)); } catch (er) {} };
+const rampVal = k => T[k + 'M'] === 'sec' ? f(T[k + 'S'], 1) + ' s' : Math.round(T[k] * 100) + ' %';
+const rampRow = k => { const sec = T[k + 'M'] === 'sec';
+  return `<div class="rs"><span>${TL[k]}</span><select id="m_${k}" aria-label="Trigger type"><option value="frac"${sec ? '' : ' selected'}>Path %</option><option value="sec"${sec ? ' selected' : ''}>Seconds</option></select>`
+    + `<input type="range" id="r_${k}" min="0" max="${sec ? 6 : 1}" step="${sec ? 0.1 : 0.05}" value="${sec ? T[k + 'S'] : T[k]}"><b id="rv_${k}">${rampVal(k)}</b></div>`; };
+const drawRamps = () => { $('rGrid').innerHTML = RAMPS.map(rampRow).join(''); };
+drawRamps();
+$('rGrid').addEventListener('input', e => { const id = e.target.id; if (!id.startsWith('r_')) return; const k = id.slice(2), v = parseFloat(e.target.value); if (isNaN(v)) return;
+  T[T[k + 'M'] === 'sec' ? k + 'S' : k] = v; $('rv_' + k).textContent = rampVal(k); saveT(); rebuild(true); });
+$('rGrid').addEventListener('change', e => { const id = e.target.id; if (!id.startsWith('m_')) return; T[id.slice(2) + 'M'] = e.target.value; saveT(); drawRamps(); rebuild(true); });
+$('tGrid').innerHTML = Object.keys(TDEF).filter(notRamp).map(k => `<div><label for="t_${k}">${TL[k]}</label><input id="t_${k}" type="number" step="any" value="${T[k]}"></div>`).join('');
+$('tGrid').addEventListener('input', e => { const k = e.target.id.slice(2), v = parseFloat(e.target.value); if (isNaN(v)) return;
+  T[k] = v; saveT(); rebuild(true); });
+$('tReset').addEventListener('click', () => { T = {...TDEF}; try { localStorage.removeItem('paraducksAutoSimT3'); } catch (er) {}
+  drawRamps(); Object.keys(TDEF).filter(notRamp).forEach(k => { $('t_' + k).value = TDEF[k]; }); rebuild(true); });
+$('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('code').textContent); $('copy').textContent = 'Copied'; } catch (e) { $('copy').textContent = 'Select it'; } setTimeout(() => $('copy').textContent = 'Copy', 1500); });
+rebuild(false);
+}
+</script>
+</body>
+</html>

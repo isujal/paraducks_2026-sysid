@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paraducks turret aim</title>
+<meta name="claude:search" content="A full-screen turret aiming tool for the Paraducks V2 FTC robot on the BioBuzz field, laid out like a path visualizer: robot panel on the left, top-down field in the middle, inspector on the right. Drag or nudge the robot with the keyboard and read the turret angle, servo position, distance and angle into each hive cell. A shoot-on-the-move mode adds velocity and turn rate and shows the virtual goal, lead angle, time of flight and pollen path.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#eef0f3,#0f1114);--panel:light-dark(#ffffff,#16181c);--raise:light-dark(#f4f5f7,#1e2126);--line:light-dark(#dde1e6,#2a2e35);
+  --ink:light-dark(#15181c,#e7e9ed);--mute:light-dark(#646b75,#8d949e);--stage:light-dark(#e3e6ea,#1a1c20);
+  --tile:light-dark(#b8bdc3,#2c3036);--tile2:light-dark(#c1c6cc,#32363d);--grid:light-dark(#a9aeb5,#3c414a);
+  --red:#e0313f;--blue:#2c7be5;--tur:#ffc414;--acc:#f08c00;--ok:#22a35a;--vel:#a855f7;--pol:#38a3f1;--robot:light-dark(#2a2e34,#d9dde3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+.top{height:52px;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--tur);display:grid;place-items:center;color:#1a1a1a;font-weight:700;font-size:13px;flex:none}
+h1{font-size:16px;font-weight:600;margin:0;white-space:nowrap}
+.top .sp{flex:1}
+.kbd{color:var(--mute);font-size:12px;white-space:nowrap}
+@media(max-width:760px){.kbd{display:none}}
+.app{height:calc(100% - 52px);display:grid;grid-template-columns:272px minmax(0,1fr) 340px}
+aside{background:var(--panel);overflow:auto;padding:12px 12px 28px}
+aside.l{border-right:1px solid var(--line)}aside.r{border-left:1px solid var(--line)}
+.stage{position:relative;background:var(--stage);display:flex;flex-direction:column;min-height:0}
+.canvas{flex:1;min-height:0;display:grid;place-items:center;padding:14px;touch-action:none}
+#field{width:100%;height:100%;max-height:100%;display:block;cursor:grab}
+.rail{position:absolute;top:12px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.rail.a{left:12px}.rail.b{right:12px}
+.rail button{width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:9px}
+.rail button svg{width:18px;height:18px}
+.rail button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.coord{position:absolute;left:14px;bottom:70px;font:500 12px "JetBrains Mono",monospace;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:3px 8px;color:var(--mute)}
+.hud{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;padding:10px 16px;background:var(--panel);border-top:1px solid var(--line)}
+.hud div small{display:block;color:var(--mute);font-size:12px}
+.hud div b{font:600 22px/1.1 Inter,sans-serif;font-variant-numeric:tabular-nums}
+.gate{margin-left:auto;padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px;white-space:nowrap}
+.gate.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:light-dark(#137a40,#5fd38d)}
+.gate.bad{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+details{border-bottom:1px solid var(--line);padding:6px 0 12px}
+summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--mute);min-height:32px;display:flex;align-items:center;gap:6px;list-style:none;text-transform:none}
+summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details[open]>summary::before{transform:rotate(45deg)}
+@media(prefers-reduced-motion:reduce){summary::before{transition:none}}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{background:var(--raise);border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+.card label{display:block;font-size:11px;color:var(--mute)}
+.card input{width:100%;border:0;background:none;color:var(--ink);font:600 16px Inter,sans-serif;padding:2px 0;font-variant-numeric:tabular-nums}
+.card input:focus{outline:none}.card:focus-within{border-color:var(--acc)}
+.card .u{font-size:11px;color:var(--mute)}
+button,.seg label{font:500 13px Inter,sans-serif;min-height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--raise);color:var(--ink);cursor:pointer}
+button:hover,.seg label:hover{border-color:var(--mute)}
+button:focus-visible,input:focus-visible,.seg input:focus-visible+label{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg input{position:absolute;opacity:0}.seg label{border:0;background:none;display:inline-flex;align-items:center;flex:1;justify-content:center;min-height:32px;padding:0 8px}
+.seg input:checked+label{background:var(--panel);box-shadow:0 1px 3px rgb(0 0 0 / .25);font-weight:600}
+.seg.al input#aRed:checked+label{color:var(--red)}.seg.al input#aBlue:checked+label{color:var(--blue)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.list{display:grid;gap:4px;margin-top:8px}.list button{justify-content:space-between;display:flex;align-items:center;width:100%;text-align:left}
+.list button span{color:var(--mute);font:500 11px "JetBrains Mono",monospace}
+.chk{display:flex;gap:8px;align-items:center;min-height:36px;margin-top:6px}.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:8px;align-items:center;margin-top:8px}
+.sl span{grid-column:1/-1;font-size:12px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.sl input[type=number],.grid input{font:500 14px Inter,sans-serif;width:100%;min-height:34px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:var(--raise);color:var(--ink);text-align:right}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px;margin-top:6px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--mute);font-size:11px}td:first-child,th:first-child{text-align:left}
+.lim{color:var(--red);font-weight:600;font-size:11px;display:block}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.stats div{background:var(--raise);border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+.stats small{display:block;font-size:11px;color:var(--mute)}.stats b{font-weight:600;font-variant-numeric:tabular-nums}
+.copy{display:flex;gap:6px;align-items:center;margin-top:10px;background:var(--raise);border:1px solid var(--line);border-radius:9px;padding:6px 6px 6px 10px}
+.copy code{flex:1;font:500 12px "JetBrains Mono",monospace;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.grid label{font-size:11px;color:var(--mute)}
+.note{font-size:12px;color:var(--mute);margin:8px 0 0}
+.sel{width:100%;min-height:36px;font:500 13px Inter,sans-serif;border-radius:9px;border:1px solid var(--line);background:var(--raise);color:var(--ink);padding:0 8px}
+.imgD{display:none}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .imgL{display:none}:root:not([data-theme=light]) .imgD{display:inline}}
+:root[data-theme=dark] .imgL{display:none}:root[data-theme=dark] .imgD{display:inline}
+code{font-family:"JetBrains Mono",monospace;font-size:.92em}
+@media(max-width:1100px){.app{grid-template-columns:240px minmax(0,1fr) 300px}}
+@media(max-width:900px){
+  html,body{height:auto}.app{height:auto;grid-template-columns:minmax(0,1fr)}
+  .stage{order:-1}.canvas{aspect-ratio:1;padding:8px}aside{overflow:visible;border:0!important;border-top:1px solid var(--line)!important}
+  .coord{display:none}}
+</style></head>
+<body>
+<header class="top">
+  <div class="logo">PD</div><h1>Paraducks turret aim</h1>
+  <div class="seg al" role="radiogroup" aria-label="Alliance">
+    <input type="radio" name="al" id="aRed" value="red" checked><label for="aRed">Red</label>
+    <input type="radio" name="al" id="aBlue" value="blue"><label for="aBlue">Blue</label>
+  </div>
+  <span class="sp"></span>
+  <span class="kbd">Arrows move · Q/E turn · Shift = bigger step · M shoot on the move · Shift-drag = velocity</span>
+</header>
+<div class="app">
+  <aside class="l">
+    <details open><summary>Robot</summary>
+      <div class="cards">
+        <div class="card"><label for="xN">X</label><input id="xN" type="number" step="0.25" inputmode="decimal"><span class="u">in</span></div>
+        <div class="card"><label for="yN">Y</label><input id="yN" type="number" step="0.25" inputmode="decimal"><span class="u">in</span></div>
+        <div class="card"><label for="hN">Heading</label><input id="hN" type="number" step="0.5" inputmode="decimal"><span class="u">deg</span></div>
+        <div class="card"><label for="servoN">Turret servo</label><input id="servoN" type="number" step="0.001" min="0" max="1" inputmode="decimal"><span class="u">0..1</span></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="intake">Intake deployed (+2.68 in)</label>
+    </details>
+    <details open><summary>Poses</summary>
+      <div class="list" id="presets"></div>
+      <p class="note">Corners use V2's size: chassis back on the side wall, facing along x. Starts are GlobalsTele's.</p>
+    </details>
+    <details open><summary>Auto poses</summary>
+      <select id="autoSel" class="sel" aria-label="Auto"></select>
+      <div class="list" id="autoPoses"></div>
+      <p class="note">From the Paraducks path classes (opmodes/auto/paths). Follows the Red / Blue switch; blue is the point mirror.</p>
+    </details>
+    <details open><summary>Shoot on the move</summary>
+      <label class="chk"><input type="checkbox" id="sotm">Aim at the virtual goal</label>
+      <div class="sl"><span>vx · field in/s</span><input type="range" id="vxR" min="-80" max="80" step="1"><input type="number" id="vxN" step="1"></div>
+      <div class="sl"><span>vy · field in/s</span><input type="range" id="vyR" min="-80" max="80" step="1"><input type="number" id="vyN" step="1"></div>
+      <div class="sl"><span>turn · deg/s</span><input type="range" id="wR" min="-360" max="360" step="5"><input type="number" id="wN" step="5"></div>
+      <div class="row"><button type="button" id="v0">Stop</button><button type="button" id="vStr">Strafe 30</button><button type="button" id="vIn">Drive in 40</button><button type="button" id="vTurn">Spin 90°/s</button></div>
+    </details>
+  </aside>
+
+  <main class="stage">
+    <div class="rail a" aria-label="View">
+      <button type="button" id="tArc" class="on" title="Reach arc" aria-label="Reach arc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 12 4 7a9 9 0 0 1 16 0z"/></svg></button>
+      <button type="button" id="tLines" class="on" title="Lines to both cells" aria-label="Lines to both cells"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"><path d="M4 20 20 4M4 20l16-6"/></svg></button>
+      <button type="button" id="tImg" class="on" title="Pedro visualizer field image" aria-label="Field image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></button>
+      <button type="button" id="tGrid" class="on" title="Grid labels" aria-label="Grid labels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg></button>
+    </div>
+    <div class="rail b">
+      <button type="button" id="center" title="Centre the robot" aria-label="Centre the robot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    </div>
+    <div class="canvas"><svg id="field" viewBox="-9 -3 153.5 153.5" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Field view with robot and turret"></svg></div>
+    <div class="coord" id="coord">x – · y –</div>
+    <div class="hud">
+      <div><small>Turret angle</small><b id="oDeg">-</b></div>
+      <div><small>Servo</small><b id="oPos">-</b></div>
+      <div><small>Turret field heading</small><b id="oFld">-</b></div>
+      <div><small>Lead</small><b id="oLead">-</b></div>
+      <div id="gate" class="gate ok">-</div>
+    </div>
+  </main>
+
+  <aside class="r">
+    <details open><summary>Turret</summary>
+      <div class="seg" role="radiogroup" aria-label="Turret mode">
+        <input type="radio" name="mode" id="mNear" value="near" checked><label for="mNear">Nearest</label>
+        <input type="radio" name="mode" id="mUp" value="up"><label for="mUp">UP cell</label>
+        <input type="radio" name="mode" id="mDown" value="down"><label for="mDown">Other</label>
+        <input type="radio" name="mode" id="mServo" value="servo"><label for="mServo">Servo</label>
+      </div>
+      <div class="sl"><span>Servo position</span><input type="range" id="servoR" min="0" max="1" step="0.001"><input type="number" id="servoN2" min="0" max="1" step="0.001" aria-label="Servo position"></div>
+      <table><thead><tr><th>Cell</th><th>Aim°</th><th>Servo</th><th>Dist</th><th>Into</th></tr></thead><tbody id="hiveRows"></tbody></table>
+      <p class="note" id="pivotNote"></p>
+      <div class="copy"><code id="forAuto"></code><button type="button" id="copyBtn">Copy</button></div>
+    </details>
+    <details open><summary>Shoot on the move</summary>
+      <div class="stats" id="sotmOut"></div>
+      <p class="note">Purple = velocity (1 s) and the pose LATENCY_S ahead. Orange ring = virtual goal. Blue dots = pollen path. Time of flight is a guess until tuned: (TOF_BASE_S + d × TOF_PER_IN) × TOF_SCALE.</p>
+    </details>
+    <details><summary>Constants · GlobalsTele / GlobalsSotm</summary>
+      <div class="grid" id="kGrid"></div>
+      <p class="note">Remembered in this browser only; should match the robot code.</p>
+      <button type="button" id="resetK" style="margin-top:8px">Reset to code values</button>
+    </details>
+  </aside>
+</div>
+<script>
+{
+const FIELD = 141.5, MID = FIELD / 2;
+// Paraducks V2 code values (GlobalsTele / GlobalsSotm / GlobalsHive, 2026-12-16; hive cells from the manual, field centre 70.75). Chassis 362 x 302 mm, intake +68 mm, pivot 128 mm from the back.
+const DEF = {left:0.31, back:0.515, right:0.72, min:0.01, max:0.78, trim:0, offF:-2.09, offL:0, len:14.25, wid:11.89, intake:2.68,
+  tofB:0.10, tofP:0.005, tofS:1.0, lat:0.10, maxV:40, maxW:120,
+  rUpX:58.00, rUpY:52.17, rDnX:58.00, rDnY:89.33, bUpX:83.50, bUpY:89.33, bDnX:83.50, bDnY:52.17};
+const KL = {left:'TURRET_LEFT_90', back:'TURRET_BACK', right:'TURRET_RIGHT_90', min:'TURRET_SERVO_MIN', max:'TURRET_SERVO_MAX',
+  trim:'TURRET_TRIM_DEG', offF:'TURRET_OFFSET_FORWARD', offL:'TURRET_OFFSET_LEFT', len:'Chassis length (in)', wid:'Chassis width (in)', intake:'Intake reach (in)',
+  tofB:'TOF_BASE_S', tofP:'TOF_PER_IN', tofS:'TOF_SCALE', lat:'LATENCY_S', maxV:'MAX_SPEED_IPS', maxW:'MAX_TURN_DPS',
+  rUpX:'RED_UP_X', rUpY:'RED_UP_Y', rDnX:'RED_DOWN_X', rDnY:'RED_DOWN_Y', bUpX:'BLUE_UP_X', bUpY:'BLUE_UP_Y', bDnX:'BLUE_DOWN_X', bDnY:'BLUE_DOWN_Y'};
+const PRESETS = [
+  ['Red start', 53.38, 9.2, 90], ['Blue start', 88.12, 132.3, -90],
+  ['Red corner 1', 7.13, 5.94, 0], ['Red corner 2', 7.13, 135.56, 0],
+  ['Blue corner 1', 134.37, 135.56, 180], ['Blue corner 2', 134.37, 5.94, 180]];
+// Auto stop poses (RED, exactly as in the path classes). Blue = point mirror (141.5 - x, 141.5 - y, h + 180).
+const AUTOS = [
+  ['paraducks_red_up_2_tip_park', [['START', 37.75, 5.75, 180], ['GARDEN', 8.75, 5.75, 180], ['FLOWER_SHOOT', 46.75, 128.75, 90], ['PARK', 11.75, 120.75, 0]]],
+  ['paraducks_red_up_2_tip_park_backup', [['START', 37.75, 5.75, 180], ['GARDEN', 8.75, 5.75, 180], ['SHOOT', 46.75, 124.75, 90], ['FLOWER', 46.75, 129.75, 90], ['PARK', 11.75, 120.75, 0]]],
+  ['paraducks_red_up_3_tip_park', [['START', 37.75, 5.75, 180], ['GARDEN', 8.75, 5.75, 180], ['SHOOT', 46.75, 128.75, 90], ['FLOWER_2', 11.75, 46.75, 180], ['SHOOT_2', 37.75, 5.75, 180], ['ALLIANCE_PRELOAD', 5.75, 61.75, 90], ['PARK', 5.75, 61.75, 90]]],
+  ['paraducks_red_up_3_tip_park_backup', [['START', 37.75, 5.75, 180], ['GARDEN', 8.75, 5.75, 180], ['SHOOT', 46.75, 124.75, 90], ['FLOWER', 46.75, 129.75, 90], ['FLOWER_2', 11.75, 46.75, 180], ['SHOOT_2', 37.75, 5.75, 180], ['ALLIANCE_PRELOAD', 5.75, 61.75, 90], ['PARK', 5.75, 61.75, 90]]]];
+let K = {...DEF};
+try { const s = JSON.parse(localStorage.getItem('paraducksTurretK3') || 'null'); if (s) K = {...DEF, ...s}; } catch (e) {}
+const S = {x:53.38, y:9.2, h:90, mode:'near', servo:0.515, al:'red', intake:false, sotm:false, vx:0, vy:0, w:0, arc:true, lines:true, grid:true, img:true};
+const $ = id => document.getElementById(id);
+const f = (v, d) => Number(v).toFixed(d);
+
+// ---------- same math as TurretSS.java (V2) ----------
+const to360 = d => { d %= 360; return d < 0 ? d + 360 : d; };
+const wrap = d => { d = to360(d); return d > 180 ? d - 360 : d; };
+const degToPos = d => d <= 180 ? K.back + (180 - d) / 90 * (K.left - K.back) : K.back + (d - 180) / 90 * (K.right - K.back);   // takes a clampDeg() result
+const posToDeg = p => ((K.left - K.back) * (p - K.back) >= 0) ? 180 - (p - K.back) / (K.left - K.back) * 90 : 180 + (p - K.back) / (K.right - K.back) * 90;
+const lims = () => { const a = posToDeg(K.min), b = posToDeg(K.max); return [Math.min(a, b), Math.max(a, b)]; };
+const clampDeg = d => { const [lo, hi] = lims();
+  for (const x of [d, d - 360, d + 360]) if (x >= lo && x <= hi) return x;
+  return Math.abs(wrap(d - lo)) <= Math.abs(wrap(d - hi)) ? lo : hi; };
+const clip = (v, a, b) => Math.min(b, Math.max(a, v));
+const goal = up => S.al === 'red' ? (up ? [K.rUpX, K.rUpY] : [K.rDnX, K.rDnY]) : (up ? [K.bUpX, K.bUpY] : [K.bDnX, K.bDnY]);
+const nearestIsUp = () => { const u = goal(true), d = goal(false); return Math.hypot(u[0] - S.x, u[1] - S.y) <= Math.hypot(d[0] - S.x, d[1] - S.y); };
+const offOpening = (p, g) => { const dx = g[0] - p[0], dy = g[1] - p[1], inward = g[1] < MID ? 1 : -1;
+  return Math.acos(clip(dy * inward / Math.max(1e-9, Math.hypot(dx, dy)), -1, 1)) * 180 / Math.PI; };
+
+// ---------- shoot on the move: same steps as AimSolver.java ----------
+const tof = d => Math.max(0, (K.tofB + d * K.tofP) * K.tofS);
+const solve = g => {
+  const mv = S.sotm, L = mv ? K.lat : 0, vx = mv ? S.vx : 0, vy = mv ? S.vy : 0, w = mv ? S.w * Math.PI / 180 : 0;
+  const px = S.x + vx * L, py = S.y + vy * L, ph = S.h * Math.PI / 180 + w * L;
+  const c = Math.cos(ph), s = Math.sin(ph), ox = K.offF * c - K.offL * s, oy = K.offF * s + K.offL * c;
+  const pvX = px + ox, pvY = py + oy, vpx = vx - w * oy, vpy = vy + w * ox;
+  let gx = g[0], gy = g[1], t = tof(Math.hypot(g[0] - pvX, g[1] - pvY));
+  for (let i = 0; i < 3; i++) { gx = g[0] - vpx * t; gy = g[1] - vpy * t; t = tof(Math.hypot(gx - pvX, gy - pvY)); }
+  const fa = Math.atan2(gy - pvY, gx - pvX), sa = Math.atan2(g[1] - pvY, g[0] - pvX);
+  return {px, py, ph, pvX, pvY, vpx, vpy, gx, gy, t, lead: wrap((fa - sa) * 180 / Math.PI),
+    want: to360((fa - ph) * 180 / Math.PI + K.trim), real: Math.hypot(g[0] - pvX, g[1] - pvY), virt: Math.hypot(gx - pvX, gy - pvY)};
+};
+const aim = g => { const r = solve(g), cmd = clampDeg(r.want);
+  return {want: r.want, cmd, r, pos: clip(degToPos(cmd), K.min, K.max), lim: Math.abs(wrap(cmd - r.want)) > 1e-6, dist: S.sotm ? r.virt : r.real, off: offOpening([r.pvX, r.pvY], g)}; };
+const turret = () => {
+  const up = S.mode === 'near' ? nearestIsUp() : S.mode !== 'down';
+  const g = goal(up), a = aim(g);
+  if (S.mode === 'servo') { const p = clip(S.servo, K.min, K.max); return {pos: p, deg: posToDeg(p), a, g, free: true}; }
+  return {pos: a.pos, deg: a.cmd, a, g};
+};
+
+// ---------- drawing ----------
+const fy = y => FIELD - y;
+const arcPath = (cx, cy, r, a0, a1) => {
+  const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy - r * Math.sin(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${cx} ${cy}L${x0} ${y0}A${r} ${r} 0 ${to360(a1 - a0) > 180 ? 1 : 0} 0 ${x1} ${y1}Z`;
+};
+function hiveSvg(x, yUp, yDn, col, upLabel) {
+  // body between the two cells, cells as open boxes at the ends (opening faces outward along y)
+  const yS = Math.min(yUp, yDn), yN = Math.max(yUp, yDn), bw = 16, cw = 20, cd = 9;
+  let s = `<rect x="${x - bw / 2}" y="${fy(yN - cd)}" width="${bw}" height="${yN - yS - 2 * cd}" rx="1.5" fill="var(${col})" opacity=".18" stroke="var(${col})" stroke-width=".5"/>`;
+  s += `<line x1="${x}" y1="${fy(yN - cd)}" x2="${x}" y2="${fy(yS + cd)}" stroke="var(${col})" stroke-width=".5" stroke-dasharray="1.5 1"/>`;
+  [[yS, false], [yN, true]].forEach(([y, north]) => {
+    const isUp = Math.abs(y - yUp) < 1e-6, top = north ? y : y + cd;
+    s += `<rect x="${x - cw / 2}" y="${fy(top)}" width="${cw}" height="${cd}" rx="1" fill="var(${col})" opacity="${isUp ? .55 : .25}" stroke="var(${col})" stroke-width=".7"/>`;
+    s += `<circle cx="${x}" cy="${fy(y)}" r="1.3" fill="#fff" stroke="var(${col})" stroke-width=".5"/>`;
+    s += `<text x="${x}" y="${fy(north ? y - cd / 2 : y + cd / 2) + 1.1}" font-size="3" text-anchor="middle" fill="#fff" font-weight="600">${isUp ? upLabel : 'other'}</text>`;
+  });
+  return s;
+}
+function drawField() {
+  const t = FIELD / 6, T = turret(), [lo, hi] = lims(), a = T.a, r = a.r;
+  const P = [r.pvX, r.pvY];
+  let s = '';
+  if (S.img) s += `<image class="imgL" href="field/biobuzz-light.webp" x="0" y="0" width="${FIELD}" height="${FIELD}" preserveAspectRatio="none"/><image class="imgD" href="field/biobuzz-dark.webp" x="0" y="0" width="${FIELD}" height="${FIELD}" preserveAspectRatio="none"/>`;
+  else for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++)
+    s += `<rect x="${i * t}" y="${j * t}" width="${t}" height="${t}" fill="var(${(i + j) % 2 ? '--tile' : '--tile2'})"/>`;
+  s += `<rect x="0" y="0" width="${FIELD}" height="${FIELD}" fill="none" stroke="var(--grid)" stroke-width=".6"/>`;
+  s += `<rect x="-2.4" y="0" width="2.4" height="${FIELD}" fill="var(--red)"/><rect x="${FIELD}" y="0" width="2.4" height="${FIELD}" fill="var(--blue)"/>`;
+  if (S.grid) for (let i = 0; i <= 6; i++) {
+    const v = Math.round(i * t * 10) / 10;
+    s += `<text x="${i * t}" y="${FIELD + 3.3}" font-size="2.6" text-anchor="middle" fill="var(--mute)">${v}</text>`;
+    s += `<text x="-3.4" y="${fy(i * t) + .9}" font-size="2.6" text-anchor="end" fill="var(--mute)">${v}</text>`;
+  }
+  if (!S.img) s += hiveSvg(K.rUpX, K.rUpY, K.rDnY, '--red', 'UP') + hiveSvg(K.bUpX, K.bUpY, K.bDnY, '--blue', 'UP');
+  else [[K.rUpX, K.rUpY, '--red', 'UP'], [K.rDnX, K.rDnY, '--red', ''], [K.bUpX, K.bUpY, '--blue', 'UP'], [K.bDnX, K.bDnY, '--blue', '']].forEach(([x, y, c, l]) => {
+    s += `<circle cx="${x}" cy="${fy(y)}" r="1.7" fill="var(${c})" stroke="#fff" stroke-width=".6"/>`;
+    if (l) s += `<text x="${x}" y="${fy(y) + (y < MID ? 4.6 : -2.8)}" font-size="2.8" text-anchor="middle" fill="var(${c})" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width=".7">${l}</text>`; });
+  if (S.lines) [true, false].forEach(up => { const g = goal(up);
+    s += `<line x1="${P[0]}" y1="${fy(P[1])}" x2="${g[0]}" y2="${fy(g[1])}" stroke="var(${S.al === 'red' ? '--red' : '--blue'})" stroke-width=".5" stroke-dasharray="2 1.4" opacity=".85"/>`; });
+  if (S.arc) {
+    s += `<path d="${arcPath(P[0], fy(P[1]), 16, r.ph * 180 / Math.PI + lo, r.ph * 180 / Math.PI + hi)}" fill="var(--tur)" opacity=".16"/>`;
+    s += `<path d="${arcPath(P[0], fy(P[1]), 16, r.ph * 180 / Math.PI + hi, r.ph * 180 / Math.PI + lo + 360)}" fill="#000" opacity=".25"/>`;
+  }
+  if (S.sotm) {
+    s += `<line x1="${S.x}" y1="${fy(S.y)}" x2="${S.x + S.vx}" y2="${fy(S.y + S.vy)}" stroke="var(--vel)" stroke-width=".9" stroke-dasharray="2 1.2"/>`;
+    s += `<circle cx="${r.px}" cy="${fy(r.py)}" r="1.4" fill="none" stroke="var(--vel)" stroke-width=".6"/>`;
+    s += `<circle cx="${r.gx}" cy="${fy(r.gy)}" r="2.8" fill="none" stroke="var(--acc)" stroke-width=".9"/><line x1="${T.g[0]}" y1="${fy(T.g[1])}" x2="${r.gx}" y2="${fy(r.gy)}" stroke="var(--acc)" stroke-width=".5" stroke-dasharray="1 .8"/>`;
+  }
+  // pollen path: along the turret line for the time of flight, plus the pivot's drift
+  const th = r.ph + T.deg * Math.PI / 180, len = S.sotm ? r.virt : r.real, ex = len * Math.cos(th), ey = len * Math.sin(th);
+  if (!T.free) for (let i = 1; i <= 18; i++) { const k = i / 18; s += `<circle cx="${r.pvX + ex * k + r.vpx * r.t * k}" cy="${fy(r.pvY + ey * k + r.vpy * r.t * k)}" r=".6" fill="var(--pol)"/>`; }
+  const ir = S.intake ? K.intake : 0;
+  s += `<g transform="translate(${S.x} ${fy(S.y)}) rotate(${-S.h})">
+    ${ir ? `<rect x="${K.len / 2 - .4}" y="${-K.wid / 2 + 1}" width="${ir + .4}" height="${K.wid - 2}" rx="1" fill="none" stroke="var(--robot)" stroke-width=".6" stroke-dasharray="1.2 .8"/>` : ''}
+    <rect x="${-K.len / 2 + .6}" y="${-K.wid / 2 + .6}" width="${K.len}" height="${K.wid}" rx="1.5" fill="#000" opacity=".3"/>
+    <rect x="${-K.len / 2}" y="${-K.wid / 2}" width="${K.len}" height="${K.wid}" rx="1.5" fill="var(--robot)" stroke="var(--tur)" stroke-width=".5"/>
+    <path d="M${K.len / 2 - 4} -2.6L${K.len / 2 - .8} 0L${K.len / 2 - 4} 2.6Z" fill="var(--tur)"/>
+    <line x1="${K.offF}" y1="${-K.offL}" x2="${K.offF + 260 * Math.cos(T.deg * Math.PI / 180)}" y2="${-K.offL - 260 * Math.sin(T.deg * Math.PI / 180)}" stroke="var(--tur)" stroke-width=".3" opacity=".5"/>
+    <line x1="${K.offF}" y1="${-K.offL}" x2="${K.offF + 11 * Math.cos(T.deg * Math.PI / 180)}" y2="${-K.offL - 11 * Math.sin(T.deg * Math.PI / 180)}" stroke="var(--tur)" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="${K.offF}" cy="${-K.offL}" r="2.5" fill="var(--tur)" stroke="#000" stroke-width=".4"/>
+    <circle id="rotH" cx="${K.len / 2 + ir + 5}" cy="0" r="2.4" fill="#fff" stroke="#000" stroke-width=".5" style="cursor:alias"/>
+  </g>`;
+  $('field').innerHTML = `<defs><clipPath id="fc"><rect x="-9" y="-3" width="160" height="${FIELD + 10}"/></clipPath></defs><g clip-path="url(#fc)">${s}</g>`;
+}
+function render() {
+  const T = turret(), [lo, hi] = lims(), a = T.a, r = a.r;
+  $('oDeg').textContent = f(T.deg, 1) + '°';
+  $('oPos').textContent = f(T.pos, 3);
+  $('oFld').textContent = f(to360(S.h + T.deg), 1) + '°';
+  $('oLead').textContent = S.sotm ? (r.lead >= 0 ? '+' : '') + f(r.lead, 1) + '°' : 'off';
+  const al = S.al === 'red' ? 'Red' : 'Blue';
+  $('hiveRows').innerHTML = [true, false].map(up => { const c = aim(goal(up));
+    return `<tr><td>${al} ${up ? 'UP' : 'other'}</td><td>${f(c.cmd, 1)}${c.lim ? `<span class="lim">limit · wants ${f(c.want, 0)}</span>` : ''}</td><td>${f(c.pos, 3)}</td><td>${f(c.dist, 1)}</td><td>${f(c.off, 0)}°</td></tr>`; }).join('');
+  $('pivotNote').textContent = `Pivot (${f(r.pvX, 2)}, ${f(r.pvY, 2)}). Reach ${f(lo, 1)}° to ${f(hi, 1)}° (servo ${f(K.min, 2)}–${f(K.max, 2)}). Into: 0° = straight into the cell, 90° = from the side.`;
+  $('forAuto').textContent = `pose (${f(S.x, 2)}, ${f(S.y, 2)}, ${f(S.h, 1)} deg)  turret ${f(T.pos, 3)} (${f(T.deg, 1)} deg)`;
+  // gate + landing (same rules as TeleOpV3)
+  const spd = Math.hypot(S.vx, S.vy), th = r.ph + T.deg * Math.PI / 180, len = S.sotm ? r.virt : r.real;
+  const miss = Math.hypot(r.pvX + len * Math.cos(th) + r.vpx * r.t - T.g[0], r.pvY + len * Math.sin(th) + r.vpy * r.t - T.g[1]);
+  const why = T.free ? 'servo mode, not aiming' : a.lim ? 'turret at limit' :
+    (S.sotm && spd > K.maxV) ? `too fast (${f(spd, 0)} in/s)` : (S.sotm && Math.abs(S.w) > K.maxW) ? `turning too fast (${f(Math.abs(S.w), 0)}°/s)` : '';
+  $('gate').className = 'gate ' + (why ? 'bad' : 'ok');
+  $('gate').textContent = why ? 'Gate closed · ' + why : 'Gate open';
+  $('sotmOut').innerHTML = [['Time of flight', f(r.t, 3) + ' s'], ['Lead angle', S.sotm ? (r.lead >= 0 ? '+' : '') + f(r.lead, 1) + '°' : 'off'],
+    ['Real distance', f(r.real, 1) + ' in'], ['Virtual distance', f(r.virt, 1) + ' in'], ['Speed · turn', f(spd, 0) + ' in/s · ' + f(S.w, 0) + '°/s'],
+    ['Lands from cell', T.free ? '–' : f(miss, 2) + ' in']].map(([l, v]) => `<div><small>${l}</small><b>${v}</b></div>`).join('');
+  const sync = (id, v, d) => { if (document.activeElement !== $(id)) $(id).value = +f(v, d); };
+  sync('xN', S.x, 2); sync('yN', S.y, 2); sync('hN', S.h, 1); sync('servoN', T.pos, 3); sync('servoN2', T.pos, 3); $('servoR').value = T.pos;
+  [['vx', S.vx], ['vy', S.vy], ['w', S.w]].forEach(([k, v]) => { $(k + 'R').value = v; sync(k + 'N', v, 0); });
+  drawField();
+}
+
+// ---------- controls ----------
+const num = (id, fn) => $(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { fn(v); render(); } });
+num('xN', v => S.x = clip(v, 0, FIELD)); num('yN', v => S.y = clip(v, 0, FIELD)); num('hN', v => S.h = v);
+const toServo = v => { S.servo = clip(v, 0, 1); S.mode = 'servo'; $('mServo').checked = true; };
+num('servoN', toServo); num('servoN2', toServo); num('servoR', toServo);
+['vx', 'vy', 'w'].forEach(k => { num(k + 'R', v => S[k] = v); num(k + 'N', v => S[k] = v); });
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
+  if (S.mode !== 'servo' && r.value === 'servo') S.servo = turret().pos; S.mode = r.value; render(); }));
+const setAl = al => { S.al = al; $(al === 'red' ? 'aRed' : 'aBlue').checked = true; if (typeof drawAutoList === 'function') drawAutoList(); };
+document.querySelectorAll('input[name=al]').forEach(r => r.addEventListener('change', () => { S.al = r.value; render(); }));
+$('intake').addEventListener('change', e => { S.intake = e.target.checked; render(); });
+const setSotm = on => { S.sotm = on; $('sotm').checked = on; };
+$('sotm').addEventListener('change', e => { S.sotm = e.target.checked; render(); });
+const setV = (vx, vy, w) => { S.vx = vx; S.vy = vy; S.w = w; setSotm(true); render(); };
+$('v0').addEventListener('click', () => setV(0, 0, 0));
+$('vStr').addEventListener('click', () => setV(30, 0, 0));
+$('vIn').addEventListener('click', () => { const g = goal(nearestIsUp()), d = Math.hypot(g[0] - S.x, g[1] - S.y) || 1; setV(Math.round(40 * (g[0] - S.x) / d), Math.round(40 * (g[1] - S.y) / d), 0); });
+$('vTurn').addEventListener('click', () => setV(S.vx, S.vy, 90));
+const autoPose = p => S.al === 'blue' ? [p[0], +(141.5 - p[1]).toFixed(2), +(141.5 - p[2]).toFixed(2), (p[3] + 180) % 360] : p;
+const drawAutoList = () => { if (typeof fillAutoSel === 'function') fillAutoSel(); const a = AUTOS[+$('autoSel').value || 0];
+  $('autoPoses').innerHTML = a[1].map((p, i) => { const q = autoPose(p); return `<button type="button" data-i="${i}">${q[0]}<span>${q[1]}, ${q[2]}, ${q[3]}°</span></button>`; }).join(''); };
+const fillAutoSel = () => { const v = $('autoSel').value || '0';
+  $('autoSel').innerHTML = AUTOS.map((a, i) => `<option value="${i}">${S.al === 'blue' ? a[0].replace('_red_', '_blue_') : a[0]}</option>`).join(''); $('autoSel').value = v; };
+fillAutoSel();
+$('autoSel').addEventListener('change', drawAutoList);
+$('autoPoses').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  const q = autoPose(AUTOS[+$('autoSel').value || 0][1][b.dataset.i]); S.x = q[1]; S.y = q[2]; S.h = q[3]; render(); });
+document.querySelectorAll('input[name=al]').forEach(r => r.addEventListener('change', drawAutoList));
+drawAutoList();
+$('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-i="${i}">${p[0]}<span>${p[1]}, ${p[2]}, ${p[3]}°</span></button>`).join('');
+$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const p = PRESETS[b.dataset.i];
+  S.x = p[1]; S.y = p[2]; S.h = p[3]; setAl(p[0].startsWith('Blue') ? 'blue' : 'red'); render(); });
+[['tArc', 'arc'], ['tLines', 'lines'], ['tGrid', 'grid'], ['tImg', 'img']].forEach(([id, k]) => $(id).addEventListener('click', () => { S[k] = !S[k]; $(id).classList.toggle('on', S[k]); render(); }));
+$('center').addEventListener('click', () => { S.x = MID; S.y = MID; render(); });
+$('kGrid').innerHTML = Object.keys(DEF).map(k => `<div><label for="k_${k}">${KL[k]}</label><input id="k_${k}" type="number" step="any" value="${K[k]}"></div>`).join('');
+$('kGrid').addEventListener('input', e => { const k = e.target.id.slice(2), v = parseFloat(e.target.value); if (isNaN(v)) return;
+  K[k] = v; try { localStorage.setItem('paraducksTurretK3', JSON.stringify(K)); } catch (er) {} render(); });
+$('resetK').addEventListener('click', () => { K = {...DEF}; try { localStorage.removeItem('paraducksTurretK3'); } catch (er) {}
+  Object.keys(DEF).forEach(k => $('k_' + k).value = DEF[k]); render(); });
+$('copyBtn').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('forAuto').textContent); $('copyBtn').textContent = 'Copied'; }
+  catch (e) { $('copyBtn').textContent = 'Select it'; } setTimeout(() => $('copyBtn').textContent = 'Copy', 1500); });
+
+// ---------- keyboard (like a visualizer): arrows move, Q/E turn, M toggles shoot on the move ----------
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,select,textarea')) return;
+  const st = e.shiftKey ? 6 : 1, rot = e.shiftKey ? 15 : 5;
+  const k = {ArrowUp: () => S.y = clip(S.y + st, 0, FIELD), ArrowDown: () => S.y = clip(S.y - st, 0, FIELD),
+    ArrowLeft: () => S.x = clip(S.x - st, 0, FIELD), ArrowRight: () => S.x = clip(S.x + st, 0, FIELD),
+    q: () => S.h += rot, e: () => S.h -= rot, m: () => setSotm(!S.sotm)}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (k) { k(); render(); e.preventDefault(); }
+});
+
+// ---------- field: drag body to move, nose dot to turn, Shift/right-drag sets velocity, hover shows x/y ----------
+const svg = $('field');
+let drag = null;
+const toField = e => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, FIELD - q.y]; };
+svg.addEventListener('contextmenu', e => e.preventDefault());
+svg.addEventListener('pointerdown', e => {
+  const [x, y] = toField(e);
+  if (e.shiftKey || e.button === 2) drag = {vel: true};
+  else if (e.target.id === 'rotH') drag = {rot: true};
+  else if (Math.hypot(x - S.x, y - S.y) < K.len / 1.6) drag = {dx: S.x - x, dy: S.y - y};
+  else return;
+  svg.setPointerCapture(e.pointerId); svg.style.cursor = 'grabbing'; e.preventDefault();
+  if (drag.vel) move(e);
+});
+const move = e => { const [x, y] = toField(e);
+  $('coord').textContent = `x ${f(clip(x, 0, FIELD), 1)} · y ${f(clip(y, 0, FIELD), 1)}`;
+  if (!drag) return;
+  if (drag.vel) { S.vx = Math.round(clip(x - S.x, -80, 80)); S.vy = Math.round(clip(y - S.y, -80, 80)); setSotm(true); }
+  else if (drag.rot) { let h = Math.atan2(y - S.y, x - S.x) * 180 / Math.PI; if (!e.shiftKey) h = Math.round(h); S.h = Math.round(to360(h) * 2) / 2; }
+  else { S.x = Math.round(clip(x + drag.dx, 0, FIELD) * 4) / 4; S.y = Math.round(clip(y + drag.dy, 0, FIELD) * 4) / 4; }
+  render(); };
+svg.addEventListener('pointermove', move);
+['pointerup', 'pointercancel'].forEach(t => svg.addEventListener(t, () => { drag = null; svg.style.cursor = ''; }));
+render();
+}
+</script>
+</body>
+</html>
