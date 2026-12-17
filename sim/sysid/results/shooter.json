@@ -1,0 +1,31 @@
+{
+  "mechanism": "shooter",
+  "type": "FLYWHEEL",
+  "unit": "ticks",
+  "arm_zero_deg": 0.0,
+  "volts": {
+    "kS": 0.7980123481323576,
+    "kV": 0.004361940893297148,
+    "kA": 0.0013813023226084459
+  },
+  "power_per_12V": {
+    "kS": 0.06650102901102979,
+    "kV": 0.000363495074441429,
+    "kA": 0.00011510852688403716
+  },
+  "r2_one_step": 0.9999362414435341,
+  "sim_error_pct_of_max": 1.42193122803044,
+  "samples": 3909,
+  "dt_s": 0.01766537700000015,
+  "velocity_threshold": 43.6,
+  "files": [
+    "shooter_dynamic-forward_20261217_073615.csv",
+    "shooter_dynamic-forward_20261217_073841.csv",
+    "shooter_dynamic-forward_20261217_073857.csv",
+    "shooter_quasistatic-forward_20261217_073703.csv",
+    "shooter_quasistatic-forward_20261217_073740.csv",
+    "shooter_quasistatic-forward_20261217_073808.csv"
+  ],
+  "max_velocity_at_12V": 2568.120001140174,
+  "time_constant_s": 0.3166714901458312
+}
