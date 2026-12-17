@@ -154,7 +154,9 @@ public class RobotHardware {
         RobotLogger.begin(this, hardwareMap);   // always-on log: starts at START, ends at STOP
     }
 
+    /** Call once per loop, at the top. Writes the log row for the loop that just ended, then clears. */
     public void clearBulkCache() {
+        RobotLogger.tick();                      // end-of-loop row from the cache the last loop filled
         if (allHubs == null) return;
 
         for (LynxModule hub : allHubs) {
@@ -167,7 +169,6 @@ public class RobotHardware {
         loopTimeMs = loopTimer.milliseconds();
         loopTimer.reset();
         voltage = voltageSensor.getVoltage();
-        RobotLogger.tick();                      // one log row per loop (only between START and STOP)
     }
 
     /** Call once per loop, before reading buttons. */

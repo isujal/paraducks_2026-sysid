@@ -4,7 +4,6 @@ import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
-import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerNotifier;
@@ -47,7 +46,7 @@ import java.util.concurrent.TimeUnit;
  *
  * NOTHING TO CALL FROM OPMODES. It hooks in at four places that every OpMode already goes through:
  *   RobotHardware.init()   -> RobotLogger.begin(...)      (remembers the hardware, listens for START / STOP)
- *   RobotHardware.update() -> RobotLogger.tick()          (one row per loop, only between START and STOP)
+ *   RobotHardware.clearBulkCache() -> RobotLogger.tick()  (one row per loop, only between START and STOP)
  *   Constants.create()     -> RobotLogger.watchFollower() (pose + velocity)
  *   ShooterSS / TurretSS / IntakeSS constructors -> RobotLogger.watch(this)   (subsystem state)
  *
@@ -56,19 +55,19 @@ import java.util.concurrent.TimeUnit;
  *   header, then one row per loop. "# event t=<s> <text>" lines mark events (start, stop, GP2 marks).
  *   Empty field = not available. Pull:  adb pull /sdcard/FIRST/robotlogs <laptop folder>
  *
- * TIMING: a row is taken at the START of a loop (inside robot.update()): encoders, beams and battery
- *   are fresh for this loop; pose and all commands (powers, servo positions, subsystem states) are what
- *   the previous loop left. Encoder and beam reads come from the bulk cache (no extra hub traffic).
- *   Each tick first does the bulk read of every hub itself (column bulk_us), so the encoder / beam
- *   columns after it are plain cache reads. The rest of the loop then uses the same bulk data: this
- *   moves the bulk read into the logger, it does not add one (unless nothing else reads that hub).
+ * TIMING: a row is taken at the END of a loop: RobotHardware.clearBulkCache() calls tick() just before it
+ *   clears the cache, at the top of the next loop. So one row = the state the loop just left: encoders,
+ *   beams and battery as that loop read them, pose after that loop's follower.update(), and the commands
+ *   (powers, servo positions, subsystem states) that loop sent. Encoder and beam columns read the bulk
+ *   cache the robot code already filled: no extra hub traffic. A column on a hub the robot code did not
+ *   read that loop costs a full hub round-trip; the guard below switches such a column off.
  *   Motor currents are NOT in the bulk cache: one motor is read every 1/CURRENT_HZ s, round-robin
  *   (column amps_read = index of the motor read in this row, empty if none).
  *   Guard: only HARDWARE columns (motor / servo / beam reads) are guarded. One whose read takes over
  *   SLOW_MS for SLOW_STREAK loops IN A ROW (a hub round-trip every time, e.g. a servo never commanded
  *   in this OpMode) is switched off for the run, with an event line saying so. A one-off slow read
  *   (an Android pause) does nothing: the next fast read resets the count. Plain fields (t, pose,
- *   gamepads, subsystem state) are never guarded. Column log_us = the logger's own time in the previous loop, bulk_us included.
+ *   gamepads, subsystem state) are never guarded. Column log_us = the logger's own time in the previous loop.
  *
  * OPERATOR MARKS (gamepad 2, free in every TeleOp): LEFT BUMPER = last shot MISSED, RIGHT BUMPER = HIT.
  *
@@ -109,7 +108,6 @@ public final class RobotLogger {
     private static Writer writer;
     private static List<Channel> channels;
     private static long lastTickNs = 0;   // time the previous tick() took
-    private static long bulkNs = 0;       // this tick's bulk read of all hubs
     private static int ampsRead = -1;     // index of the motor whose current was read this tick, -1 none
     private static Pose pose;            // this tick's snapshot
     private static Velocity velocity;
@@ -190,8 +188,6 @@ public final class RobotLogger {
             Writer w = writer;
             if (w == null) return;
             long start = System.nanoTime();
-            bulkRead();
-            bulkNs = System.nanoTime() - start;
             readOneCurrent();
             pose = follower != null ? follower.pose() : null;
             velocity = follower != null ? follower.velocity() : null;
@@ -313,14 +309,13 @@ public final class RobotLogger {
         header.add("opmode=" + opModeName);
         header.add("date=" + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
         header.add("alliance=" + RobotHardware.getAlliance());
-        header.add("row_timing=start of loop: sensors fresh, pose and commands from the previous loop");
+        header.add("row_timing=end of loop: sensors as the loop read them, pose after follower.update(), commands the loop sent");
         header.add("marks=gamepad2 LB = miss, RB = hit");
 
         add(names, "t", RobotLogger::seconds);
         add(names, "loop_ms", () -> r.loopTimeMs);
         add(names, "battery", () -> r.voltage);
         add(names, "log_us", () -> lastTickNs / 1000.0);   // logger's own time in the previous loop
-        add(names, "bulk_us", () -> bulkNs / 1000.0);      // this loop's bulk read of all hubs (inside log_us)
 
         // ---- pose (Pedro, field frame: inches, radians; velocity in/s, rad/s) ----
         final Follower f = follower;
@@ -334,12 +329,11 @@ public final class RobotLogger {
             add(names, "following", () -> f.following() ? 1 : 0);
         }
 
-        // ---- drivetrain (powers are the last command; velocities from the bulk cache) ----
+        // ---- drivetrain (powers = the loop's command; no drive encoders on this robot, the Pinpoint gives velocity) ----
         for (String n : DRIVE) {
             final DcMotorEx m = hardwareMap.tryGet(DcMotorEx.class, n);
             if (m == null) continue;
             hw(names, n + "_pow", m::getPower);
-            hw(names, n + "_vel", m::getVelocity);
         }
 
         // ---- shooter / intake motors ----
@@ -472,15 +466,6 @@ public final class RobotLogger {
 
     private static void beam(List<String> names, String name, final DigitalChannel b) {
         if (b != null) hw(names, name, () -> b.getState() ? 0 : 1);
-    }
-
-    /** One bulk read per hub, so the hardware columns after it read the cache (MANUAL caching). */
-    private static void bulkRead() {
-        List<LynxModule> hubs = robot.allHubs;
-        if (hubs == null) return;
-        for (LynxModule h : hubs) {
-            try { h.getBulkData(); } catch (Throwable ignored) { /* a hub that fails here fails its columns too */ }
-        }
     }
 
     private static void pad(List<String> names, String p, final Gamepad g) {

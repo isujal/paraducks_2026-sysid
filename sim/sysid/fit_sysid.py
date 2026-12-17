@@ -2,6 +2,11 @@
 Fit feedforward constants from SysId logs recorded by "SysId: Characterise".
 
     python sysid/fit_sysid.py logs/2026-12-18/shooter_*.csv
+    python sysid/fit_sysid.py --fit-delay logs/2026-12-18/drive_forward_*.csv
+
+--delay-ms D : the motor acts on the voltage commanded D ms earlier (command -> wheel -> sensor lag).
+--fit-delay  : try 0..150 ms and keep the delay whose replayed velocity matches the robot best.
+               The shooter needed ~65 ms; without it kS / kA come out biased.
 
 Model (volts):
     FLYWHEEL / SIMPLE : V = kS*sign(v) + kV*v + kA*a
@@ -79,17 +84,24 @@ def smooth(x, dt, window_s=0.06):
     return savgol_filter(x, win, 2)
 
 
-def resample(run, dt):
-    """Uniform time grid. Voltage is held (zero-order), velocity/position interpolated."""
+def held(run, key, times, delay=0.0):
+    """Zero-order-hold value of run[key] at (times - delay); 0 before the run started."""
+    t = run["t"]
+    q = np.asarray(times) - delay
+    idx = np.clip(np.searchsorted(t, q, side="right") - 1, 0, len(t) - 1)
+    return np.where(q < t[0], 0.0, run[key][idx])
+
+
+def resample(run, dt, delay=0.0):
+    """Uniform time grid. Voltage is held (zero-order) and delayed, velocity/position interpolated."""
     t = run["t"]
     grid = np.arange(t[0], t[-1], dt)
-    idx = np.clip(np.searchsorted(t, grid, side="right") - 1, 0, len(t) - 1)
     return {
         "t": grid,
         "velocity": np.interp(grid, t, run["velocity"]),
         "position": np.interp(grid, t, run["position"]),
-        "volts_applied": run["volts_applied"][idx],
-        "volts_cmd": run["volts_cmd"][idx],
+        "volts_applied": held(run, "volts_applied", grid, delay),
+        "volts_cmd": held(run, "volts_cmd", grid, delay),
     }
 
 
@@ -101,8 +113,8 @@ def gravity_column(mtype, position, arm_zero_deg):
     return None, None
 
 
-def build_rows(run, dt, mtype, arm_zero_deg, vel_threshold):
-    u = resample(run, dt)
+def build_rows(run, dt, mtype, arm_zero_deg, vel_threshold, delay=0.0):
+    u = resample(run, dt, delay)
     v = smooth(u["velocity"], dt)
     volts = u["volts_applied"]
     g, _ = gravity_column(mtype, u["position"], arm_zero_deg)
@@ -116,11 +128,11 @@ def build_rows(run, dt, mtype, arm_zero_deg, vel_threshold):
     return X, y
 
 
-def fit(runs, mtype, arm_zero_deg, vel_threshold):
+def fit(runs, mtype, arm_zero_deg, vel_threshold, delay=0.0, quiet=False):
     dt = float(np.median(np.concatenate([np.diff(r["t"]) for r in runs])))
     Xs, ys = [], []
     for r in runs:
-        X, y = build_rows(r, dt, mtype, arm_zero_deg, vel_threshold)
+        X, y = build_rows(r, dt, mtype, arm_zero_deg, vel_threshold, delay)
         r["_n"] = len(y)
         Xs.append(X)
         ys.append(y)
@@ -131,6 +143,8 @@ def fit(runs, mtype, arm_zero_deg, vel_threshold):
     coef, *_ = np.linalg.lstsq(X, y, rcond=None)
     alpha, beta, gamma = coef[0], coef[1], coef[2]
     if not (0 < alpha < 1) or beta <= 0:
+        if quiet:
+            return None, float("nan"), len(y), dt
         sys.exit(f"Fit failed (alpha={alpha:.4f}, beta={beta:.4g}). Check that velocity rises with "
                  "positive voltage (encoder direction) and that tests ran long enough.")
     kV = (1 - alpha) / beta
@@ -148,10 +162,10 @@ def fit(runs, mtype, arm_zero_deg, vel_threshold):
 
 # ----------------------------------------------------------------------------- simulation check
 
-def simulate(run, k, mtype, arm_zero_deg):
-    """Re-play the logged voltage through the fitted model; returns predicted velocity."""
+def simulate(run, k, mtype, arm_zero_deg, delay=0.0):
+    """Re-play the logged voltage (delayed) through the fitted model; returns predicted velocity."""
     t = run["t"]
-    volts = run["volts_applied"]
+    volts = held(run, "volts_applied", t, delay)
     v = np.zeros_like(t)
     pos = np.zeros_like(t)
     v[0] = run["velocity"][0]
@@ -184,6 +198,8 @@ def main():
     ap.add_argument("files", nargs="+", help="CSV files or patterns, e.g. logs/2026-12-18/shooter_*.csv")
     ap.add_argument("--vel-threshold", type=float, default=None,
                     help="ignore samples slower than this (units/s). Default: 2%% of the fastest sample")
+    ap.add_argument("--delay-ms", type=float, default=0.0, help="command -> response delay (ms), default 0")
+    ap.add_argument("--fit-delay", action="store_true", help="search the delay 0..150 ms (best replay match)")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results"))
     args = ap.parse_args()
 
@@ -204,20 +220,40 @@ def main():
     vmax = max(np.max(np.abs(r["velocity"])) for r in runs)
     threshold = args.vel_threshold if args.vel_threshold is not None else 0.02 * vmax
 
-    k, r2_step, n_used, dt = fit(runs, mtype, arm_zero, threshold)
-    cols = list(k.keys())
+    def replay_error(k, delay):
+        """Replay each run's voltage through the model; mean RMS velocity error, % of max speed."""
+        errs = []
+        for r in runs:
+            r["_sim"] = simulate(r, k, mtype, arm_zero, delay)
+            driven = r["volts_cmd"] != 0
+            if driven.any():
+                errs.append(np.sqrt(np.mean((r["_sim"][driven] - r["velocity"][driven]) ** 2)))
+        return 100 * float(np.mean(errs)) / vmax if errs else float("nan")
 
-    # Simulation check: replay each run's voltage through the fitted model.
-    errs = []
-    for r in runs:
-        r["_sim"] = simulate(r, k, mtype, arm_zero)
-        driven = r["volts_cmd"] != 0
-        if driven.any():
-            errs.append(np.sqrt(np.mean((r["_sim"][driven] - r["velocity"][driven]) ** 2)))
-    sim_err_pct = 100 * float(np.mean(errs)) / vmax if errs else float("nan")
+    delay = args.delay_ms / 1000.0
+    if args.fit_delay:
+        print("\ndelay_ms      kS        kV        kA   replay error (% of max)")
+        best = None
+        for d_ms in range(0, 151, 5):
+            kd, r2d, _, _ = fit(runs, mtype, arm_zero, threshold, d_ms / 1000.0, quiet=True)
+            if kd is None:
+                continue
+            e = replay_error(kd, d_ms / 1000.0)
+            print(f"{d_ms:8d}{kd['kS']:10.4g}{kd['kV']:10.4g}{kd['kA']:10.4g}{e:12.2f}")
+            if np.isfinite(e) and (best is None or e < best[1]):
+                best = (d_ms, e)
+        if best is None:
+            sys.exit("No delay gave a usable fit.")
+        delay = best[0] / 1000.0
+        print(f"Best delay: {best[0]} ms")
+
+    k, r2_step, n_used, dt = fit(runs, mtype, arm_zero, threshold, delay)
+    cols = list(k.keys())
+    sim_err_pct = replay_error(k, delay)
 
     # ---- report ----
-    print(f"\nMechanism: {mech}  [{mtype}]   files: {len(runs)}   samples used: {n_used}   dt: {dt*1000:.1f} ms")
+    print(f"\nMechanism: {mech}  [{mtype}]   files: {len(runs)}   samples used: {n_used}   dt: {dt*1000:.1f} ms"
+          f"   delay: {delay*1000:.0f} ms")
     print(f"Velocity unit: {unit}/s   (samples slower than {threshold:.1f} {unit}/s ignored)\n")
     print(f"{'':6s}{'volts':>14s}{'power (/12 V)':>18s}")
     for name in cols:
@@ -243,7 +279,7 @@ def main():
         "mechanism": mech, "type": mtype, "unit": unit, "arm_zero_deg": arm_zero,
         "volts": k, "power_per_12V": {n: k[n] / NOMINAL_VOLTS for n in cols},
         "r2_one_step": r2_step, "sim_error_pct_of_max": sim_err_pct, "samples": n_used,
-        "dt_s": dt, "velocity_threshold": threshold,
+        "dt_s": dt, "velocity_threshold": threshold, "delay_s": delay,
         "files": [os.path.basename(r["path"]) for r in runs], **extra,
     }
     json_path = os.path.join(args.out, f"{mech}.json")
