@@ -4,6 +4,7 @@ import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerNotifier;
@@ -58,10 +59,16 @@ import java.util.concurrent.TimeUnit;
  * TIMING: a row is taken at the START of a loop (inside robot.update()): encoders, beams and battery
  *   are fresh for this loop; pose and all commands (powers, servo positions, subsystem states) are what
  *   the previous loop left. Encoder and beam reads come from the bulk cache (no extra hub traffic).
- *   Motor currents are NOT in the bulk cache: one motor is read every 1/CURRENT_HZ s, round-robin.
- *   Guard: a column whose read takes over 0.5 ms twice (a hub round-trip, e.g. a servo never
- *   commanded in this OpMode) is switched off for the run, with an event line saying so.
- *   Column log_us = the logger's own time in the previous loop.
+ *   Each tick first does the bulk read of every hub itself (column bulk_us), so the encoder / beam
+ *   columns after it are plain cache reads. The rest of the loop then uses the same bulk data: this
+ *   moves the bulk read into the logger, it does not add one (unless nothing else reads that hub).
+ *   Motor currents are NOT in the bulk cache: one motor is read every 1/CURRENT_HZ s, round-robin
+ *   (column amps_read = index of the motor read in this row, empty if none).
+ *   Guard: only HARDWARE columns (motor / servo / beam reads) are guarded. One whose read takes over
+ *   SLOW_MS for SLOW_STREAK loops IN A ROW (a hub round-trip every time, e.g. a servo never commanded
+ *   in this OpMode) is switched off for the run, with an event line saying so. A one-off slow read
+ *   (an Android pause) does nothing: the next fast read resets the count. Plain fields (t, pose,
+ *   gamepads, subsystem state) are never guarded. Column log_us = the logger's own time in the previous loop, bulk_us included.
  *
  * OPERATOR MARKS (gamepad 2, free in every TeleOp): LEFT BUMPER = last shot MISSED, RIGHT BUMPER = HIT.
  *
@@ -78,6 +85,9 @@ public final class RobotLogger {
     public static String CURRENT_MOTORS = "shooter1,shooter2,intake,feeder";
     /** Oldest files beyond this many are deleted when a new log starts. */
     public static int KEEP_FILES = 150;
+    /** Hardware-column guard: a read over SLOW_MS for SLOW_STREAK loops in a row switches that column off. */
+    public static double SLOW_MS = 1.0;
+    public static int SLOW_STREAK = 25;
 
     public static final File DIR = new File(AppUtil.ROOT_FOLDER, "robotlogs");
     private static final String[] DRIVE = {"fl", "fr", "bl", "br"};
@@ -99,6 +109,8 @@ public final class RobotLogger {
     private static Writer writer;
     private static List<Channel> channels;
     private static long lastTickNs = 0;   // time the previous tick() took
+    private static long bulkNs = 0;       // this tick's bulk read of all hubs
+    private static int ampsRead = -1;     // index of the motor whose current was read this tick, -1 none
     private static Pose pose;            // this tick's snapshot
     private static Velocity velocity;
     private static long t0;
@@ -118,14 +130,14 @@ public final class RobotLogger {
     /** A numeric column. */
     private interface Num { double get(); }
 
-    /** Column + its slow-read guard: a read over SLOW_NS twice (a hub round-trip) switches it off. */
+    /** A column. Hardware columns have a slow-read guard (SLOW_STREAK slow reads in a row = off). */
     private static final class Channel {
-        static final long SLOW_NS = 500_000;
         final String name;
         final Num fn;
+        final boolean hardware;
         boolean off = false;
-        int slow = 0;
-        Channel(String name, Num fn) { this.name = name; this.fn = fn; }
+        int slowStreak = 0;
+        Channel(String name, Num fn, boolean hardware) { this.name = name; this.fn = fn; this.hardware = hardware; }
     }
 
     // ================================================================== hooks
@@ -178,19 +190,31 @@ public final class RobotLogger {
             Writer w = writer;
             if (w == null) return;
             long start = System.nanoTime();
+            bulkRead();
+            bulkNs = System.nanoTime() - start;
             readOneCurrent();
             pose = follower != null ? follower.pose() : null;
             velocity = follower != null ? follower.velocity() : null;
+            long slowNs = (long) (SLOW_MS * 1e6);
             double[] row = new double[channels.size()];
             for (int i = 0; i < row.length; i++) {
                 Channel c = channels.get(i);
                 if (c.off) { row[i] = Double.NaN; continue; }
-                long a = System.nanoTime();
                 double v;
-                try { v = c.fn.get(); } catch (Throwable e) { v = Double.NaN; }
-                if (System.nanoTime() - a > Channel.SLOW_NS && ++c.slow >= 2) {
-                    c.off = true;
-                    w.offer(new Event(seconds(), "column " + c.name + " switched off: slow read (hub round-trip)"));
+                if (!c.hardware) {
+                    try { v = c.fn.get(); } catch (Throwable e) { v = Double.NaN; }
+                } else {
+                    long a = System.nanoTime();
+                    try { v = c.fn.get(); } catch (Throwable e) { v = Double.NaN; }
+                    if (System.nanoTime() - a > slowNs) {
+                        if (++c.slowStreak >= SLOW_STREAK) {
+                            c.off = true;
+                            w.offer(new Event(seconds(), "column " + c.name + " switched off: " + SLOW_STREAK
+                                    + " slow reads in a row (hub round-trip every loop)"));
+                        }
+                    } else {
+                        c.slowStreak = 0;
+                    }
                 }
                 row[i] = v;
             }
@@ -296,6 +320,7 @@ public final class RobotLogger {
         add(names, "loop_ms", () -> r.loopTimeMs);
         add(names, "battery", () -> r.voltage);
         add(names, "log_us", () -> lastTickNs / 1000.0);   // logger's own time in the previous loop
+        add(names, "bulk_us", () -> bulkNs / 1000.0);      // this loop's bulk read of all hubs (inside log_us)
 
         // ---- pose (Pedro, field frame: inches, radians; velocity in/s, rad/s) ----
         final Follower f = follower;
@@ -313,17 +338,17 @@ public final class RobotLogger {
         for (String n : DRIVE) {
             final DcMotorEx m = hardwareMap.tryGet(DcMotorEx.class, n);
             if (m == null) continue;
-            add(names, n + "_pow", m::getPower);
-            add(names, n + "_vel", m::getVelocity);
+            hw(names, n + "_pow", m::getPower);
+            hw(names, n + "_vel", m::getVelocity);
         }
 
         // ---- shooter / intake motors ----
-        add(names, "shooter1_vel", () -> r.shooter1.getVelocity());
-        add(names, "shooter2_vel", () -> r.shooter2.getVelocity());
-        add(names, "shooter1_pos", () -> r.shooter1.getCurrentPosition());
-        add(names, "shooter2_pos", () -> r.shooter2.getCurrentPosition());
-        add(names, "intake_pow", () -> r.intake.getPower());
-        add(names, "feeder_pow", () -> r.feeder.getPower());
+        hw(names, "shooter1_vel", () -> r.shooter1.getVelocity());
+        hw(names, "shooter2_vel", () -> r.shooter2.getVelocity());
+        hw(names, "shooter1_pos", () -> r.shooter1.getCurrentPosition());
+        hw(names, "shooter2_pos", () -> r.shooter2.getCurrentPosition());
+        hw(names, "intake_pow", () -> r.intake.getPower());
+        hw(names, "feeder_pow", () -> r.feeder.getPower());
 
         // ---- servos: last commanded position ----
         servo(names, "intakeDeploy", r.intakeDeploy);
@@ -356,7 +381,10 @@ public final class RobotLogger {
             final int k = i;
             add(names, "amps_" + cmNames.get(i), () -> amps[k]);
         }
-        header.add("current_motors=" + cmNames + " (round-robin, " + CURRENT_HZ + " reads/s in total)");
+        add(names, "amps_read", () -> ampsRead < 0 ? Double.NaN : ampsRead);
+        header.add("current_motors=" + cmNames + " (round-robin, " + CURRENT_HZ + " reads/s in total;"
+                + " amps_read = index read in that row, the other amps columns hold their last value)");
+        header.add("guard=hardware columns off after " + SLOW_STREAK + " reads in a row over " + SLOW_MS + " ms");
 
         // ---- gamepads (the previous loop's copy) ----
         pad(names, "g1", r.currentGamepad1);
@@ -426,17 +454,33 @@ public final class RobotLogger {
         header.add("enum in_feedlock=" + enumNames(IntakeSS.FEEDLOCK.class));
     }
 
+    /** A plain column (memory only): never guarded. */
     private static void add(List<String> names, String name, Num fn) {
         names.add(name);
-        channels.add(new Channel(name, fn));
+        channels.add(new Channel(name, fn, false));
+    }
+
+    /** A hardware column (motor / servo / beam read): guarded. */
+    private static void hw(List<String> names, String name, Num fn) {
+        names.add(name);
+        channels.add(new Channel(name, fn, true));
     }
 
     private static void servo(List<String> names, String name, final Servo s) {
-        if (s != null) add(names, name, s::getPosition);
+        if (s != null) hw(names, name, s::getPosition);
     }
 
     private static void beam(List<String> names, String name, final DigitalChannel b) {
-        if (b != null) add(names, name, () -> b.getState() ? 0 : 1);
+        if (b != null) hw(names, name, () -> b.getState() ? 0 : 1);
+    }
+
+    /** One bulk read per hub, so the hardware columns after it read the cache (MANUAL caching). */
+    private static void bulkRead() {
+        List<LynxModule> hubs = robot.allHubs;
+        if (hubs == null) return;
+        for (LynxModule h : hubs) {
+            try { h.getBulkData(); } catch (Throwable ignored) { /* a hub that fails here fails its columns too */ }
+        }
     }
 
     private static void pad(List<String> names, String p, final Gamepad g) {
@@ -458,6 +502,7 @@ public final class RobotLogger {
     }
 
     private static void readOneCurrent() {
+        ampsRead = -1;
         if (currentMotors.length == 0 || CURRENT_HZ <= 0) return;
         long now = System.nanoTime();
         if (now - lastCurrentNs < (long) (1e9 / CURRENT_HZ)) return;
@@ -465,6 +510,7 @@ public final class RobotLogger {
         int k = currentNext;
         currentNext = (currentNext + 1) % currentMotors.length;
         amps[k] = currentMotors[k].getCurrent(CurrentUnit.AMPS);
+        ampsRead = k;
     }
 
     private static void marks(Writer w) {
