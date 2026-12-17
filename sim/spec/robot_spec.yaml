@@ -1,0 +1,103 @@
+# Paraducks V2 robot spec (DRAFT template)
+# One place for every physical number the sim and code generator need.
+# source: code     = copied from the robot code (file named in `ref`)
+#         measured = you measured it (ruler, scale, video)
+#         fitted   = from SysId / log fitting (sim/sysid/results)
+#         cad      = from Onshape
+#         guess    = estimate, replace when possible
+# value: null = still needed (TODO)
+# Units: inches, pounds, degrees, seconds, ticks unless stated.
+
+robot:
+  name: Paraducks V2
+  mass_lb:            { value: null, source: measured, note: "whole robot on a bathroom scale" }
+  chassis_length_in:  { value: 14.25, source: code, ref: GlobalsSotm.ROBOT_LENGTH_IN }
+  chassis_width_in:   { value: 11.89, source: code, ref: GlobalsSotm.ROBOT_WIDTH_IN }
+  cg_from_center_in:  { value: null, source: measured, note: "x forward, y left, z up; balance test" }
+  cad:
+    onshape_url: null
+    completeness: { chassis: null, turret: null, shooter: null, intake: null }   # e.g. full / partial / none
+
+hubs:
+  control_hub: { servos: [intakeDeploy, flowerRamp, turret1, turret2, feedLock], digital: [b1, b2, b3, b4, b5] }
+  expansion_hub: { motors: { 0: shooter1, 1: intake, 2: feeder, 3: shooter2 }, servos: [hood] }
+  note: "ports from RobotHardware comments; drive motor ports not listed there - TODO"
+
+drivetrain:
+  type: mecanum
+  tuned_by: pedro_pathing
+  motors:
+    fl: { direction: FORWARD, source: code, ref: pedro/Constants.java }
+    fr: { direction: REVERSE, source: code, ref: pedro/Constants.java }
+    bl: { direction: FORWARD, source: code, ref: pedro/Constants.java }
+    br: { direction: REVERSE, source: code, ref: pedro/Constants.java }
+  motor_model:        { value: null, source: measured, note: "e.g. goBILDA 5203 435 rpm" }
+  gear_ratio:         { value: null, source: measured }
+  wheel_diameter_in:  { value: null, source: measured }
+  natural_forward_deceleration: { value: 24.39, source: code, ref: pedro/Constants.java }
+  natural_strafe_deceleration:  { value: 54.90, source: code, ref: pedro/Constants.java }
+  sysid: { forward: null, strafe: null, turn: null, source: fitted, note: "M2b drive SysId" }
+  localizer:
+    type: goBILDA Pinpoint, 4-bar pods
+    x_pod_offset_in: { value: 3.344, source: code, ref: pedro/Constants.java }
+    y_pod_offset_in: { value: 3.012, source: code, ref: pedro/Constants.java }
+
+shooter:
+  type: FLYWHEEL
+  motors:
+    shooter1: { direction: REVERSE, port: EH-00, encoder: true, source: code, ref: RobotHardware }
+    shooter2: { direction: REVERSE, port: EH-03, encoder: true, source: code, ref: RobotHardware }
+  motor_model:            { value: null, source: measured, note: "e.g. goBILDA 6000 rpm (28 ticks/rev)" }
+  ratio_motor_to_wheel:   { value: null, source: measured }
+  wheel_diameter_in:      { value: null, source: measured }
+  wheel_count:            { value: null, source: measured }
+  controller:
+    kind: rev_hub_velocity_pidf
+    kP: { value: 30, source: code, ref: GlobalsTele.Internal_kP }
+    kF: { value: 11, source: code, ref: GlobalsTele.Internal_kF }
+    nominal_voltage: { value: 12.6, source: code, ref: GlobalsTele.NOMINAL_VOLTAGE }
+  targets_ticks_per_s: { on: 2100, idle: 1200, ready_tol: 80, source: code, ref: GlobalsTele }
+  sysid:  { kS: null, kV: null, kA: null, unit: "volts per tick/s", source: fitted, note: "M1: sim/sysid/results/shooter.json" }
+  shot_disturbance: { speed_drop_ticks_per_s: null, recovery_s: null, source: fitted, note: "from always-on logs" }
+
+turret:
+  servos: [turret1, turret2]
+  servo_model:        { value: "Axon MAX (no feedback)", source: code, ref: GlobalsSotm comment, note: "confirm; MAX+ has a feedback wire" }
+  ratio_servo_to_turret: { value: null, source: measured }
+  servo_map:          { left_90: 0.31, back_180: 0.515, right_270: 0.72, min: 0.01, max: 0.78, source: code, ref: GlobalsTele.TURRET_* }
+  pivot_offset_in:    { forward: -2.09, left: 0.0, source: code, ref: GlobalsTele.TURRET_OFFSET_*, note: "marked TODO V2 in code - measure" }
+  dynamics:
+    dead_time_s:      { value: 0.10, source: guess, ref: GlobalsSotm.LATENCY_S, note: "includes loop + feed delay; measure turret part alone" }
+    slew_deg_per_s:   { value: 300, source: guess, ref: GlobalsSotm.TURRET_SLEW_DEG_PER_S }
+    time_constant_s:  { value: null, source: fitted }
+  feedback_sensor:    { value: null, note: "Through Bore encoder on axis / Axon feedback / video" }
+  mass_lb:            { value: null, source: measured }
+
+hood:
+  servo: hood
+  positions: { init: 0.50, up: 0.50, source: code, ref: GlobalsTele.HOOD_* }
+  moves_during_play: { value: null, note: "if no, no model needed" }
+
+shot_flight:
+  tof_model: { base_s: 0.10, per_in: 0.005, source: guess, ref: GlobalsSotm.TOF_* }
+  exit_speed_vs_flywheel: { value: null, source: fitted, note: "ShotTableLogger + slow-motion video" }
+  pollen_mass_g:     { value: null, source: measured }
+  pollen_diameter_in: { value: null, source: measured }
+
+intake:
+  motors:
+    intake: { direction: FORWARD, port: EH-01, encoder: false, mode: open_loop, source: code, ref: RobotHardware }
+    feeder: { direction: REVERSE, port: EH-02, encoder: false, mode: open_loop, source: code, ref: RobotHardware }
+  servos:
+    intakeDeploy: { up: 0.34, mid: 0.47, down: 0.495, source: code, ref: GlobalsTele }
+    flowerRamp:   { up: 0.80, mid: 0.75, down: 0.44, source: code, ref: GlobalsTele }
+    feedLock:     { pass: 0.35, block: 0.50, source: code, ref: GlobalsTele }
+  beam_breaks: [b1, b2, b3, b4, b5]
+  timing: { pollen_per_s: null, feed_delay_s: 0.15, source: code/fitted, ref: GlobalsTele.FEED_DELAY_S }
+
+vision:
+  devices: [webcam, Limelight 3A]
+  latency_s: { value: null, source: fitted }
+
+field:
+  goals_in: { red_up: [58.00, 52.17], red_down: [58.00, 89.33], blue_up: [83.50, 89.33], blue_down: [83.50, 52.17], source: code, ref: GlobalsTele }
